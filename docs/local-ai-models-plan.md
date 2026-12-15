@@ -48,13 +48,29 @@ Decision gate:
 - Gemma 4 E4B warm transforms aren't clearly faster than the gateway's ~7 s: stop and report.
 - Cold load takes longer than a typical recording, so preload can't hide it: note it, and decide whether the first transform after an idle period is acceptable.
 
+### Phase 0 results (2026-12-15)
+
+- The WhisperKit move needed no Hex code changes. All five curated speech models download, transcribe and delete, and models written by WhisperKit 0.15.0 are still detected. No module clash: argmax-oss-swift compiles its Hub and Tokenizers copies into `ArgmaxCore`.
+- Measured in the sandboxed dev build with optimization on (warm runs, user's prompt):
+
+| Model | Short | Medium | Long | Cold load | Peak memory | Result |
+|---|---|---|---|---|---|---|
+| Gemma 4 E4B | 0.31 s | 1.03 s | 2.58 s | 0.6 s | 5.0 GB | Clean, but keeps some self-corrections and openers |
+| Mistral Small 3.2 | 1.08 s | 3.33 s | 9.33 s | 2.6 s | 13.8 GB | Best edits (lists, applies corrections) |
+| gpt-oss 20B (Q4) | 1.82 s | 21.4 s (runaway) | 4.92 s | 0.9 s | 11.8 GB | Unreliable: garbled or truncated output |
+
+- Decisions: Gemma 4 E4B passes the speed gate. **Mistral Small 3.2 is the stronger model.** gpt-oss is dropped, so the gpt-oss handling in phase 2 is not needed.
+- The first generation after a load is slower (Gemma short: 3.7 s first, 0.3 s warm), so `preload` also runs a one-token warm-up generation.
+- Downloads from inside the app ran at 2.3-3.7 MB/s, while `curl` from the terminal got 29 MB/s from the same URL. Phase 2 finds and fixes the cause.
+- Debug builds compile MLX unoptimized (Gemma about 4x slower). Measure speed on optimized builds only. Swift's `-O` crashes the compiler when `DEBUG` is defined (in `swift-issue-reporting`); `-Osize` works.
+
 ## Phase 1: settings and model catalog (HexCore)
 
 1. `HexSettings`:
    - `aiRunLocation`: `local` or `api`, default `api` so existing users see no change.
    - `aiLocalModelID`: catalog ID of the chosen local model, default empty.
    - Add both to the settings schema so old settings files decode with the defaults.
-2. `LocalModelCatalog`: a fixed list of two models. Each entry has ID, display name, repo, pinned commit, the exact file list, SHA-256 for every file, total size, accuracy and speed stars, and any extra end-of-turn tokens. Weights and `tokenizer.json` checksums come from Hugging Face's metadata. The small files are hashed once when the commit is pinned.
+2. `LocalModelCatalog`: a fixed list of two models, Gemma 4 E4B and Mistral Small 3.2. Each entry has ID, display name, repo, pinned commit, the exact file list, SHA-256 for every file, total size, accuracy and speed stars, and any extra end-of-turn tokens. Weights and `tokenizer.json` checksums come from Hugging Face's metadata. The small files are hashed once when the commit is pinned.
 3. Move the prompt wording that `OpenAIClient` builds today ("Transform the following text according to these instructions...") into one HexCore helper, so API and local transforms send the same instructions.
 4. Tests: defaults, decoding an old settings file, catalog entries are complete (commit set, at least one `.safetensors` file, every file has a checksum).
 
@@ -71,10 +87,9 @@ Downloads:
 Loading and generating:
 
 - `transform(text, prompt, modelID)` loads from the model's folder if needed, then generates. Limits for local runs: at most 2,048 output tokens and a 60 s timeout. Output that is empty or whitespace throws, so the existing fallback pastes the original text.
-- `preload(modelID)` starts loading without generating.
+- `preload(modelID)` loads the model and runs a one-token warm-up generation, so the first real transform isn't slowed by one-time setup.
 - Loading is single-flight: a `transform` that arrives during a `preload` waits for that load instead of starting a second one.
 - The model is unloaded after 10 minutes without a transform, timed from when the last transform finishes. Unloading also clears MLX's buffer cache (`Memory.clearCache()`) so the memory is actually returned. Fixed value, no setting.
-- If gpt-oss is the stronger model: pass `reasoning_effort: "low"` and return only the final answer. If Mistral is chosen, none of this is needed.
 
 Logging through `HexLog.ai`, with transcript text marked private.
 
@@ -123,5 +138,4 @@ The "API Configuration" section becomes one section with a two-option segmented 
 ## Open questions
 
 1. Gemma 4 license: the mlx-community repo is tagged `license:gemma` with no LICENSE file, while Google's card says Apache 2.0. Confirm before shipping.
-2. Stronger model: Mistral Small 3.2 or gpt-oss 20B, decided after phase 0.
-3. IT approval for running local models on company Macs.
+2. IT approval for running local models on company Macs.
