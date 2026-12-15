@@ -22,16 +22,6 @@ struct LocalModelsFeature {
 		var shouldFlashLocalModels = false
 
 		var selectedModelID: String { hexSettings.aiLocalModelID }
-
-		/// The selected model is in the catalog and on disk.
-		var isSelectedModelReady: Bool {
-			AITransformReadiness.isReady(
-				runLocation: .local,
-				localModelID: hexSettings.aiLocalModelID,
-				downloadedLocalModels: list.downloadedModelIDs,
-				hasAPIKey: false
-			)
-		}
 	}
 
 	enum Action: BindableAction {
@@ -79,6 +69,9 @@ struct LocalModelsFeature {
 
 			case let .downloadModel(modelID):
 				guard state.list.canStartDownload(modelID) else { return .none }
+				if state.list.downloadSelectsModel(currentSelection: state.hexSettings.aiLocalModelID) {
+					state.$hexSettings.withLock { $0.aiLocalModelID = modelID }
+				}
 				let id = uuid()
 				let replaced = state.list.begin(modelID: modelID, id: id)
 				logger.notice("Local model download requested: \(modelID, privacy: .public)")

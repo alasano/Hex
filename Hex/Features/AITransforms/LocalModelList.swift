@@ -100,7 +100,6 @@ private struct LocalModelRow: View {
 								.help("Downloaded")
 						} else {
 							Button {
-								store.send(.selectModel(model.id))
 								store.send(.downloadModel(model.id))
 							} label: {
 								Image(systemName: "arrow.down.circle")

@@ -32,6 +32,18 @@ public struct LocalModelListState: Equatable, Sendable {
 		LocalModelCatalog.model(id: modelID) != nil && !isDownloaded(modelID) && !isDownloading(modelID)
 	}
 
+	/// Whether the download icon also selects its model. It does only when the current
+	/// selection can't run (empty, unknown or not downloaded), so downloading a second model
+	/// never moves AI Transforms off one that works.
+	public func downloadSelectsModel(currentSelection: String) -> Bool {
+		!AITransformReadiness.isReady(
+			runLocation: .local,
+			localModelID: currentSelection,
+			downloadedLocalModels: downloadedModelIDs,
+			hasAPIKey: false
+		)
+	}
+
 	/// Records the status read from disk for every catalog model.
 	public mutating func setDownloaded(_ modelIDs: Set<String>) {
 		downloadedModelIDs = modelIDs
@@ -93,12 +105,7 @@ public enum AITransformReadiness {
 		case .api:
 			return hasAPIKey
 		case .local:
-			return selectedLocalModel(id: localModelID) != nil && downloadedLocalModels.contains(localModelID)
+			return LocalModelCatalog.model(id: localModelID) != nil && downloadedLocalModels.contains(localModelID)
 		}
-	}
-
-	/// The catalog model for a stored `aiLocalModelID`, or nil when it is empty, unknown or stale.
-	public static func selectedLocalModel(id: String) -> LocalModel? {
-		LocalModelCatalog.model(id: id)
 	}
 }

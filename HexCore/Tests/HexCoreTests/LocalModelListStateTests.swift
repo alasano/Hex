@@ -106,11 +106,29 @@ final class LocalModelListStateTests: XCTestCase {
 
 	func testStaleLocalModelIDCountsAsNoneSelected() {
 		let stale = "gpt-oss-20b"
-		XCTAssertNil(AITransformReadiness.selectedLocalModel(id: stale))
 		XCTAssertFalse(
 			AITransformReadiness.isReady(runLocation: .local, localModelID: stale, downloadedLocalModels: [stale], hasAPIKey: true),
 			"An ID outside the catalog is never ready, even if something claims it is on disk"
 		)
-		XCTAssertEqual(AITransformReadiness.selectedLocalModel(id: gemma)?.id, gemma)
+		XCTAssertFalse(
+			AITransformReadiness.isReady(runLocation: .local, localModelID: stale, downloadedLocalModels: [], hasAPIKey: true)
+		)
+	}
+
+	func testDownloadIconKeepsAWorkingSelection() {
+		var state = LocalModelListState()
+		state.setDownloaded([mistral])
+		XCTAssertFalse(
+			state.downloadSelectsModel(currentSelection: mistral),
+			"Downloading Gemma while Mistral is downloaded and selected leaves Mistral selected"
+		)
+	}
+
+	func testDownloadIconSelectsWhenNothingUsableIsSelected() {
+		var state = LocalModelListState()
+		state.setDownloaded([mistral])
+		XCTAssertTrue(state.downloadSelectsModel(currentSelection: ""), "Nothing selected")
+		XCTAssertTrue(state.downloadSelectsModel(currentSelection: "gpt-oss-20b"), "Unknown or stale ID")
+		XCTAssertTrue(state.downloadSelectsModel(currentSelection: gemma), "Selected but not downloaded")
 	}
 }
