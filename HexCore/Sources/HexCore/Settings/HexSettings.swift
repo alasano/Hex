@@ -12,6 +12,12 @@ public enum AIProviderType: String, Codable, CaseIterable, Equatable, Sendable {
 	case openaiCompatible
 }
 
+/// Where AI transforms run: on this Mac with a downloaded model, or through a provider's API.
+public enum AIRunLocation: String, Codable, CaseIterable, Equatable, Sendable {
+	case local
+	case api
+}
+
 /// User-configurable settings saved to disk.
 public struct HexSettings: Codable, Equatable, Sendable {
 	public static let defaultPasteLastTranscriptHotkey = HotKey(key: .v, modifiers: [.option, .shift])
@@ -58,6 +64,9 @@ public struct HexSettings: Codable, Equatable, Sendable {
 	public var aiTransformEnabled: Bool
 	public var aiTransformHotkey: HotKey?
 	public var aiTransformPrompt: String
+	public var aiRunLocation: AIRunLocation
+	/// Catalog ID (`LocalModelCatalog`) of the chosen local model. Empty means none chosen.
+	public var aiLocalModelID: String
 	public var aiProviderType: AIProviderType
 	public var aiModelName: String
 	public var aiCompatibleBaseURL: String
@@ -155,6 +164,8 @@ public struct HexSettings: Codable, Equatable, Sendable {
 		aiTransformEnabled: Bool = false,
 		aiTransformHotkey: HotKey? = nil,
 		aiTransformPrompt: String = "",
+		aiRunLocation: AIRunLocation = .api,
+		aiLocalModelID: String = "",
 		aiProviderType: AIProviderType = .openai,
 		aiModelName: String = "gpt-6-luna",
 		aiCompatibleBaseURL: String = "",
@@ -192,6 +203,8 @@ public struct HexSettings: Codable, Equatable, Sendable {
 		self.aiTransformEnabled = aiTransformEnabled
 		self.aiTransformHotkey = aiTransformHotkey
 		self.aiTransformPrompt = aiTransformPrompt
+		self.aiRunLocation = aiRunLocation
+		self.aiLocalModelID = aiLocalModelID
 		self.aiProviderType = aiProviderType
 		self.aiModelName = aiModelName
 		self.aiCompatibleBaseURL = aiCompatibleBaseURL
@@ -250,6 +263,8 @@ private enum HexSettingKey: String, CodingKey, CaseIterable {
 	case aiTransformEnabled
 	case aiTransformHotkey
 	case aiTransformPrompt
+	case aiRunLocation
+	case aiLocalModelID
 	case aiProviderType
 	case aiModelName
 	case aiCompatibleBaseURL
@@ -402,6 +417,8 @@ private enum HexSettingsSchema {
 			}
 		).eraseToAny(),
 		SettingsField(.aiTransformPrompt, keyPath: \.aiTransformPrompt, default: defaults.aiTransformPrompt).eraseToAny(),
+		SettingsField(.aiRunLocation, keyPath: \.aiRunLocation, default: defaults.aiRunLocation).eraseToAny(),
+		SettingsField(.aiLocalModelID, keyPath: \.aiLocalModelID, default: defaults.aiLocalModelID).eraseToAny(),
 		SettingsField(.aiProviderType, keyPath: \.aiProviderType, default: defaults.aiProviderType).eraseToAny(),
 		SettingsField(.aiModelName, keyPath: \.aiModelName, default: defaults.aiModelName).eraseToAny(),
 		SettingsField(.aiCompatibleBaseURL, keyPath: \.aiCompatibleBaseURL, default: defaults.aiCompatibleBaseURL).eraseToAny(),

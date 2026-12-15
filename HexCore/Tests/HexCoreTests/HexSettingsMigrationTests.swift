@@ -25,6 +25,8 @@ final class HexSettingsMigrationTests: XCTestCase {
 		XCTAssertEqual(decoded.hasCompletedStorageMigration, true)
 		XCTAssertEqual(decoded.aiReasoningEffort, "low", "OpenAI keeps the effort it was previously hardcoded to")
 		XCTAssertEqual(decoded.aiCompatibleReasoningEffort, "", "Compatible providers keep omitting reasoning effort")
+		XCTAssertEqual(decoded.aiRunLocation, .api, "Old settings files keep sending transforms to the API")
+		XCTAssertEqual(decoded.aiLocalModelID, "")
 	}
 
 	func testEncodeDecodeRoundTripPreservesDefaults() throws {

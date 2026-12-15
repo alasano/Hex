@@ -101,13 +101,8 @@ actor OpenAIClientLive {
 			throw OpenAIError.apiKeyNotConfigured
 		}
 
-		let instructions = """
-		Transform the following text according to these instructions:
-		\(customPrompt)
-
-		Only output the transformed text, nothing else.
-		"""
-		let userInput = "Rewrite the following text:\n\n\(text)"
+		let instructions = AITransformPrompt.instructions(customPrompt: customPrompt)
+		let userInput = AITransformPrompt.userInput(text: text)
 
 		let tier = serviceTier.trimmingCharacters(in: .whitespacesAndNewlines)
 

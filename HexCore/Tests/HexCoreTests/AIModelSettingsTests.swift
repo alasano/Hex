@@ -53,4 +53,33 @@ final class AIModelSettingsTests: XCTestCase {
 		XCTAssertEqual(decoded.aiCompatibleServiceTier, "ultrafast")
 		XCTAssertEqual(decoded.aiServiceTier, "")
 	}
+
+	func testRunLocationDefaultsToAPIWithNoLocalModel() {
+		let settings = HexSettings()
+		XCTAssertEqual(settings.aiRunLocation, .api)
+		XCTAssertEqual(settings.aiLocalModelID, "")
+	}
+
+	func testSettingsWithoutRunLocationKeysDecodeToDefaults() throws {
+		let json = #"{"aiTransformEnabled": true, "aiModelName": "gpt-6-luna"}"#
+		let decoded = try JSONDecoder().decode(HexSettings.self, from: Data(json.utf8))
+		XCTAssertTrue(decoded.aiTransformEnabled)
+		XCTAssertEqual(decoded.aiRunLocation, .api)
+		XCTAssertEqual(decoded.aiLocalModelID, "")
+	}
+
+	func testRunLocationAndLocalModelRoundTrip() throws {
+		let settings = HexSettings(aiRunLocation: .local, aiLocalModelID: "mistral-small-3.2")
+		let data = try JSONEncoder().encode(settings)
+		let decoded = try JSONDecoder().decode(HexSettings.self, from: data)
+		XCTAssertEqual(decoded.aiRunLocation, .local)
+		XCTAssertEqual(decoded.aiLocalModelID, "mistral-small-3.2")
+		XCTAssertEqual(decoded, settings)
+	}
+
+	func testRunLocationEncodesAsRawValue() throws {
+		let data = try JSONEncoder().encode(HexSettings(aiRunLocation: .local))
+		let object = try XCTUnwrap(try JSONSerialization.jsonObject(with: data) as? [String: Any])
+		XCTAssertEqual(object["aiRunLocation"] as? String, "local")
+	}
 }
