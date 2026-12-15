@@ -19,6 +19,10 @@
 		47E16A622EC6C9D300885CF7 /* FluidAudio in Frameworks */ = {isa = PBXBuildFile; productRef = 47E16A612EC6C9D300885CF7 /* FluidAudio */; };
 		B5045C972D78DED500D0A119 /* MarkdownUI in Frameworks */ = {isa = PBXBuildFile; productRef = B5045C962D78DED500D0A119 /* MarkdownUI */; };
 		B53356002D7B8D4900E5F542 /* Localizable.xcstrings in Resources */ = {isa = PBXBuildFile; fileRef = B53355FF2D7B8D4900E5F542 /* Localizable.xcstrings */; };
+		C0FFEE0000000000000000C1 /* MLXLLM in Frameworks */ = {isa = PBXBuildFile; productRef = C0FFEE0000000000000000B1 /* MLXLLM */; };
+		C0FFEE0000000000000000C2 /* MLXLMCommon in Frameworks */ = {isa = PBXBuildFile; productRef = C0FFEE0000000000000000B2 /* MLXLMCommon */; };
+		C0FFEE0000000000000000C3 /* MLXHuggingFace in Frameworks */ = {isa = PBXBuildFile; productRef = C0FFEE0000000000000000B3 /* MLXHuggingFace */; };
+		C0FFEE0000000000000000C4 /* Tokenizers in Frameworks */ = {isa = PBXBuildFile; productRef = C0FFEE0000000000000000B4 /* Tokenizers */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -84,6 +88,10 @@
 				4765045E2D45900200C7EA60 /* Pow in Frameworks */,
 				47E05E0C2D44525B00D26DA6 /* DependenciesMacros in Frameworks */,
 				47E05E022D444EE900D26DA6 /* ComposableArchitecture in Frameworks */,
+				C0FFEE0000000000000000C1 /* MLXLLM in Frameworks */,
+				C0FFEE0000000000000000C2 /* MLXLMCommon in Frameworks */,
+				C0FFEE0000000000000000C3 /* MLXHuggingFace in Frameworks */,
+				C0FFEE0000000000000000C4 /* Tokenizers in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -170,6 +178,10 @@
 				47512ABE2E14D8C9000E25BA /* WhisperKit */,
 				476316262E5FB31400913CDE /* HexCore */,
 				47E16A612EC6C9D300885CF7 /* FluidAudio */,
+				C0FFEE0000000000000000B1 /* MLXLLM */,
+				C0FFEE0000000000000000B2 /* MLXLMCommon */,
+				C0FFEE0000000000000000B3 /* MLXHuggingFace */,
+				C0FFEE0000000000000000B4 /* Tokenizers */,
 			);
 			productName = "Hex AI";
 			productReference = 47E05DEE2D444EC600D26DA6 /* Hex AI.app */;
@@ -211,9 +223,11 @@
 				476BAD3C2D47E7880088C61F /* XCRemoteSwiftPackageReference "Sparkle" */,
 				B5045C952D78DED500D0A119 /* XCRemoteSwiftPackageReference "swift-markdown-ui" */,
 				47C08AB42DE9F61B00564AE6 /* XCRemoteSwiftPackageReference "Inject" */,
-				47512ABD2E14D8C9000E25BA /* XCRemoteSwiftPackageReference "WhisperKit" */,
+				47512ABD2E14D8C9000E25BA /* XCRemoteSwiftPackageReference "argmax-oss-swift" */,
 				476316252E5FB31400913CDE /* XCLocalSwiftPackageReference "HexCore" */,
 				47E16A602EC6C9D300885CF7 /* XCRemoteSwiftPackageReference "FluidAudio" */,
+				C0FFEE0000000000000000A1 /* XCRemoteSwiftPackageReference "mlx-swift-lm" */,
+				C0FFEE0000000000000000A2 /* XCRemoteSwiftPackageReference "swift-transformers" */,
 			);
 			preferredProjectObjectVersion = 77;
 			productRefGroup = 47E05DEF2D444EC600D26DA6 /* Products */;
@@ -573,20 +587,20 @@
 /* End XCLocalSwiftPackageReference section */
 
 /* Begin XCRemoteSwiftPackageReference section */
-		47512ABD2E14D8C9000E25BA /* XCRemoteSwiftPackageReference "WhisperKit" */ = {
+		47512ABD2E14D8C9000E25BA /* XCRemoteSwiftPackageReference "argmax-oss-swift" */ = {
 			isa = XCRemoteSwiftPackageReference;
-			repositoryURL = "https://github.com/argmaxinc/WhisperKit";
+			repositoryURL = "https://github.com/argmaxinc/argmax-oss-swift";
 			requirement = {
 				kind = upToNextMajorVersion;
-				minimumVersion = 0.15.0;
+				minimumVersion = 1.1.1;
 			};
 		};
 		4765045C2D45900200C7EA60 /* XCRemoteSwiftPackageReference "Pow" */ = {
 			isa = XCRemoteSwiftPackageReference;
 			repositoryURL = "https://github.com/EmergeTools/Pow";
 			requirement = {
-				kind = upToNextMajorVersion;
-				minimumVersion = 1.0.5;
+				kind = revision;
+				revision = 1b4b1dda28c50b95f0872927ee2226fe8b58950e;
 			};
 		};
 		476BAD3C2D47E7880088C61F /* XCRemoteSwiftPackageReference "Sparkle" */ = {
@@ -633,8 +647,8 @@
 			isa = XCRemoteSwiftPackageReference;
 			repositoryURL = "https://github.com/FluidInference/FluidAudio";
 			requirement = {
-				branch = main;
-				kind = branch;
+				kind = exactVersion;
+				version = 0.18.7;
 			};
 		};
 		B5045C952D78DED500D0A119 /* XCRemoteSwiftPackageReference "swift-markdown-ui" */ = {
@@ -645,12 +659,28 @@
 				minimumVersion = 2.4.1;
 			};
 		};
+		C0FFEE0000000000000000A1 /* XCRemoteSwiftPackageReference "mlx-swift-lm" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/ml-explore/mlx-swift-lm";
+			requirement = {
+				kind = exactVersion;
+				version = 3.33.0;
+			};
+		};
+		C0FFEE0000000000000000A2 /* XCRemoteSwiftPackageReference "swift-transformers" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/huggingface/swift-transformers";
+			requirement = {
+				kind = upToNextMajorVersion;
+				minimumVersion = 1.3.0;
+			};
+		};
 /* End XCRemoteSwiftPackageReference section */
 
 /* Begin XCSwiftPackageProductDependency section */
 		47512ABE2E14D8C9000E25BA /* WhisperKit */ = {
 			isa = XCSwiftPackageProductDependency;
-			package = 47512ABD2E14D8C9000E25BA /* XCRemoteSwiftPackageReference "WhisperKit" */;
+			package = 47512ABD2E14D8C9000E25BA /* XCRemoteSwiftPackageReference "argmax-oss-swift" */;
 			productName = WhisperKit;
 		};
 		476316262E5FB31400913CDE /* HexCore */ = {
@@ -701,6 +731,26 @@
 			isa = XCSwiftPackageProductDependency;
 			package = B5045C952D78DED500D0A119 /* XCRemoteSwiftPackageReference "swift-markdown-ui" */;
 			productName = MarkdownUI;
+		};
+		C0FFEE0000000000000000B1 /* MLXLLM */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = C0FFEE0000000000000000A1 /* XCRemoteSwiftPackageReference "mlx-swift-lm" */;
+			productName = MLXLLM;
+		};
+		C0FFEE0000000000000000B2 /* MLXLMCommon */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = C0FFEE0000000000000000A1 /* XCRemoteSwiftPackageReference "mlx-swift-lm" */;
+			productName = MLXLMCommon;
+		};
+		C0FFEE0000000000000000B3 /* MLXHuggingFace */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = C0FFEE0000000000000000A1 /* XCRemoteSwiftPackageReference "mlx-swift-lm" */;
+			productName = MLXHuggingFace;
+		};
+		C0FFEE0000000000000000B4 /* Tokenizers */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = C0FFEE0000000000000000A2 /* XCRemoteSwiftPackageReference "swift-transformers" */;
+			productName = Tokenizers;
 		};
 /* End XCSwiftPackageProductDependency section */
 	};

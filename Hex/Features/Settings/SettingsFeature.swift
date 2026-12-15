@@ -59,7 +59,19 @@ struct SettingsFeature {
     var shouldFlashModelSection = false
 
     // AI Transforms
-    var isAIProviderConfigured: Bool = false
+    /// An API key is saved for the selected API provider.
+    var hasAIAPIKey: Bool = false
+    var localModels = LocalModelsFeature.State()
+
+    /// AI Transforms can run: for Local, the selected model is downloaded; for API, a key is saved.
+    var isAIProviderConfigured: Bool {
+      AITransformReadiness.isReady(
+        runLocation: hexSettings.aiRunLocation,
+        localModelID: hexSettings.aiLocalModelID,
+        downloadedLocalModels: localModels.list.downloadedModelIDs,
+        hasAPIKey: hasAIAPIKey
+      )
+    }
   }
 
   enum Action: BindableAction {
@@ -86,6 +98,7 @@ struct SettingsFeature {
 
     // Model Management
     case modelDownload(ModelDownloadFeature.Action)
+    case localModels(LocalModelsFeature.Action)
     
     // History Management
     case toggleSaveTranscriptionHistory(Bool)
@@ -125,6 +138,10 @@ struct SettingsFeature {
 
     Scope(state: \.modelDownload, action: \.modelDownload) {
       ModelDownloadFeature()
+    }
+
+    Scope(state: \.localModels, action: \.localModels) {
+      LocalModelsFeature()
     }
 
     Reduce { state, action in
@@ -415,6 +432,9 @@ struct SettingsFeature {
 
       case .modelDownload:
         return .none
+
+      case .localModels:
+        return .none
       
       // Microphone device selection
       case .loadAvailableInputDevices:
@@ -484,7 +504,7 @@ struct SettingsFeature {
         }
 
       case let .aiAPIKeyChecked(isConfigured):
-        state.isAIProviderConfigured = isConfigured
+        state.hasAIAPIKey = isConfigured
         if !isConfigured {
           state.$hexSettings.withLock {
             $0.aiTransformEnabled = false

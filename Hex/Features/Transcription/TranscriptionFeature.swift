@@ -25,6 +25,10 @@ struct TranscriptionFeature {
     var isTransformingAI: Bool = false
     var isAITransformRecording: Bool = false
     var isShowingAIPromptWarning: Bool = false
+    /// The AI key is down for a Local press that started no recording: its disk check is still
+    /// running, or it was rejected because the model is missing. Its release must not stop another
+    /// recording.
+    var isLocalAIPressUnstarted: Bool = false
     var error: String?
     var recordingStartTime: Date?
     var meter: Meter = .init(averagePower: 0, peakPower: 0)
@@ -66,11 +70,22 @@ struct TranscriptionFeature {
 
     // Model availability
     case modelMissing
+
+    // AI hotkey with a local model
+    case aiLocalModelChecked(modelID: String, isDownloaded: Bool)
+    case startLocalAIRecording(modelID: String)
+    /// Local AI Transforms is chosen but its model is missing. `AppFeature` opens the Local list.
+    case localAIModelMissing
   }
 
   enum CancelID {
     case metering
     case transcription
+    /// The disk check between the AI hotkey press and the start of a local AI recording.
+    case localModelCheck
+    /// Loading the local model while the user speaks. Kept apart from `transcription`, which
+    /// Escape and `.cancel` cancel, so a cancelled recording leaves the load alone.
+    case localModelPreload
   }
 
   @Dependency(\.transcription) var transcription
@@ -82,6 +97,7 @@ struct TranscriptionFeature {
   @Dependency(\.date.now) var now
   @Dependency(\.transcriptPersistence) var transcriptPersistence
   @Dependency(\.openAI) var openAI
+  @Dependency(\.localLLM) var localLLM
 
   var body: some ReducerOf<Self> {
     Reduce { state, action in
@@ -125,6 +141,22 @@ struct TranscriptionFeature {
       case .aiHotKeyReleased:
         return handleAIHotKeyReleased(&state)
 
+      case let .aiLocalModelChecked(modelID, isDownloaded):
+        guard isDownloaded else {
+          // The press stays marked unstarted, so its release only clears the mark.
+          return localAIModelMissingEffect(modelID: modelID)
+        }
+        state.isLocalAIPressUnstarted = false
+        state.isAITransformRecording = true
+        let maybeCancel = state.isTranscribing ? Effect.send(Action.cancel) : .none
+        return .merge(maybeCancel, .send(.startLocalAIRecording(modelID: modelID)))
+
+      case let .startLocalAIRecording(modelID):
+        return handleStartRecording(&state, preloadLocalModelID: modelID)
+
+      case .localAIModelMissing:
+        return .none
+
       // MARK: - Recording Flow
 
       case .startRecording:
@@ -153,16 +185,17 @@ struct TranscriptionFeature {
       // MARK: - Cancel/Discard Flow
 
       case .cancel:
-        // Only cancel if we're in the middle of recording, transcribing, or post-processing
+        // Only cancel if we're in the middle of recording, transcribing, or post-processing.
+        // A local AI recording that hasn't started yet is dropped either way.
         guard state.isRecording || state.isTranscribing else {
-          return .none
+          return .cancel(id: CancelID.localModelCheck)
         }
-        return handleCancel(&state)
+        return .merge(.cancel(id: CancelID.localModelCheck), handleCancel(&state))
 
       case .discard:
         // Silent discard for quick/accidental recordings
         guard state.isRecording else {
-          return .none
+          return .cancel(id: CancelID.localModelCheck)
         }
         return handleDiscard(&state)
       }
@@ -359,9 +392,29 @@ private extension TranscriptionFeature {
       return .run { _ in soundEffect.play(.cancel) }
     }
 
-    // Prompt is set — mark this as an AI transform recording and start normally
-    state.isAITransformRecording = true
-    return handleHotKeyPressed(isTranscribing: state.isTranscribing)
+    switch AITransformRoute(
+      runLocation: state.hexSettings.aiRunLocation,
+      localModelID: state.hexSettings.aiLocalModelID
+    ) {
+    case .api:
+      // Prompt is set — mark this as an AI transform recording and start normally
+      state.isLocalAIPressUnstarted = false
+      state.isAITransformRecording = true
+      return handleHotKeyPressed(isTranscribing: state.isTranscribing)
+
+    case .localModelMissing:
+      state.isLocalAIPressUnstarted = true
+      return localAIModelMissingEffect(modelID: state.hexSettings.aiLocalModelID)
+
+    case let .local(modelID):
+      // Recording starts only once the model is known to be on disk (`aiLocalModelChecked`).
+      state.isLocalAIPressUnstarted = true
+      return .run { [localLLM] send in
+        let isDownloaded = await localLLM.isDownloaded(modelID)
+        await send(.aiLocalModelChecked(modelID: modelID, isDownloaded: isDownloaded))
+      }
+      .cancellable(id: CancelID.localModelCheck, cancelInFlight: true)
+    }
   }
 
   func handleAIHotKeyReleased(_ state: inout State) -> Effect<Action> {
@@ -369,15 +422,34 @@ private extension TranscriptionFeature {
       state.isShowingAIPromptWarning = false
       return .none
     }
-    return handleHotKeyReleased(isRecording: state.isRecording)
+    if state.isLocalAIPressUnstarted {
+      // This press recorded nothing, so there is nothing of its own to stop. A recording that is
+      // running belongs to another press. If the disk check is still running, it starts nothing.
+      state.isLocalAIPressUnstarted = false
+      return .cancel(id: CancelID.localModelCheck)
+    }
+    return .merge(
+      .cancel(id: CancelID.localModelCheck),
+      handleHotKeyReleased(isRecording: state.isRecording)
+    )
+  }
+
+  func localAIModelMissingEffect(modelID: String) -> Effect<Action> {
+    HexLog.ai.notice("AI hotkey pressed but the local model isn't downloaded: '\(modelID, privacy: .public)'")
+    return .merge(
+      .send(.localAIModelMissing),
+      .run { _ in soundEffect.play(.cancel) }
+    )
   }
 }
 
 // MARK: - Recording Handlers
 
 private extension TranscriptionFeature {
-  func handleStartRecording(_ state: inout State) -> Effect<Action> {
+  func handleStartRecording(_ state: inout State, preloadLocalModelID: String? = nil) -> Effect<Action> {
     guard state.modelBootstrapState.isModelReady else {
+      // No recording starts, so an AI press must not leave its mark for the next dictation.
+      state.isAITransformRecording = false
       return .merge(
         .send(.modelMissing),
         .run { _ in soundEffect.play(.cancel) }
@@ -395,7 +467,7 @@ private extension TranscriptionFeature {
     transcriptionFeatureLogger.notice("Recording started at \(startTime.ISO8601Format())")
 
     // Prevent system sleep during recording
-    return .run { [sleepManagement, preventSleep = state.hexSettings.preventSystemSleep] send in
+    let startRecording: Effect<Action> = .run { [sleepManagement, preventSleep = state.hexSettings.preventSystemSleep] send in
       // Play sound immediately for instant feedback
       soundEffect.play(.startRecording)
 
@@ -404,6 +476,21 @@ private extension TranscriptionFeature {
       }
       await recording.startRecording()
     }
+
+    guard let preloadLocalModelID else { return startRecording }
+    // Load the local model while the user speaks, so the transform doesn't wait for it.
+    let preload: Effect<Action> = .run { [localLLM] _ in
+      do {
+        try await localLLM.preload(preloadLocalModelID)
+      } catch is CancellationError {
+        // A later AI press replaced this preload (`cancelInFlight`); that one loads the model.
+        HexLog.ai.debug("Local model preload cancelled")
+      } catch {
+        HexLog.ai.error("Local model preload failed: \(error.localizedDescription, privacy: .public)")
+      }
+    }
+    .cancellable(id: CancelID.localModelPreload, cancelInFlight: true)
+    return .merge(startRecording, preload)
   }
 
   func handleStopRecording(_ state: inout State) -> Effect<Action> {
@@ -434,6 +521,8 @@ private extension TranscriptionFeature {
       // If the user recorded for less than minimumKeyTime and the hotkey is modifier-only,
       // discard the audio to avoid accidental triggers.
       transcriptionFeatureLogger.notice("Discarding short recording per decision \(String(describing: decision))")
+      // Nothing is transcribed, so an AI press must not leave its mark for the next dictation.
+      state.isAITransformRecording = false
       return .run { _ in
         let url = await recording.stopRecording()
         try? FileManager.default.removeItem(at: url)
@@ -563,13 +652,27 @@ private extension TranscriptionFeature {
       let baseURL = state.hexSettings.aiCompatibleBaseURL
       let modelName = state.hexSettings.activeAIModelName
       let reasoningEffort = state.hexSettings.activeAIReasoningEffort
+      let serviceTier = state.hexSettings.activeAIServiceTier
       let maxOutputTokens = state.hexSettings.aiMaxOutputTokens
+      let runLocation = state.hexSettings.aiRunLocation
+      let localModelID = state.hexSettings.aiLocalModelID
 
-      transcriptionFeatureLogger.info("Starting AI transformation (provider: \(provider.rawValue), model: \(modelName))")
+      switch runLocation {
+      case .local:
+        transcriptionFeatureLogger.info("Starting AI transformation (local model: \(localModelID))")
+      case .api:
+        transcriptionFeatureLogger.info("Starting AI transformation (provider: \(provider.rawValue), model: \(modelName))")
+      }
 
-      return .run { [openAI] send in
+      return .run { [openAI, localLLM] send in
         do {
-          let transformedText = try await openAI.transformText(modifiedResult, aiTransformPrompt, provider, baseURL, modelName, reasoningEffort, maxOutputTokens)
+          let transformedText: String
+          switch runLocation {
+          case .local:
+            transformedText = try await localLLM.transform(modifiedResult, aiTransformPrompt, localModelID)
+          case .api:
+            transformedText = try await openAI.transformText(modifiedResult, aiTransformPrompt, provider, baseURL, modelName, reasoningEffort, serviceTier, maxOutputTokens)
+          }
           await send(.aiTransformResult(transformedText, audioURL, duration))
         } catch {
           HexLog.ai.error("AI transformation failed: \(error.localizedDescription, privacy: .public)")
