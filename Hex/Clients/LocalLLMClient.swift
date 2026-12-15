@@ -211,6 +211,11 @@ final class LocalLLMClientLive: Sendable {
 
 	/// Generates with the model's `generation_config.json` sampling and returns the answer text.
 	/// Reasoning events are dropped; Gemma's thinking is off because nothing enables it.
+	///
+	/// Returns only after MLX's generation task has finished, on success and on cancel or timeout
+	/// alike. Ending the stream only asks that task to stop; it keeps using the model through its
+	/// current decode step. Waiting here means the host's use of the model, and so any unload,
+	/// `Memory.clearCache()` or next load, comes after MLX is done with it.
 	private static func generate(
 		on container: ModelContainer,
 		modelID: String,
@@ -218,24 +223,49 @@ final class LocalLLMClientLive: Sendable {
 		maxTokens: Int,
 		label: String
 	) async throws -> String {
-		var parameters = container.defaultGenerateParameters
-		parameters.maxTokens = maxTokens
+		var configured = container.defaultGenerateParameters
+		configured.maxTokens = maxTokens
+		let parameters = configured
 		let start = Date()
-		let input = try await container.prepare(input: UserInput(chat: chat))
-		var output = ""
-		var info: GenerateCompletionInfo?
-		for await event in try await container.generate(input: input, parameters: parameters) {
-			switch event {
-			case let .chunk(text): output += text
-			case let .info(completion): info = completion
-			default: break
+		let output = try await container.perform(nonSendable: UserInput(chat: chat)) { context, userInput in
+			let input = try await context.processor.prepare(input: userInput)
+			let iterator = try TokenIterator(input: input, model: context.model, parameters: parameters)
+			let (stream, generation) = generateTask(
+				promptTokenCount: input.text.tokens.size,
+				modelConfiguration: context.configuration,
+				tokenizer: context.tokenizer,
+				iterator: iterator,
+				toolCallPolicy: parameters.toolCallPolicy
+			)
+			// From here nothing throws before `generation` has been awaited.
+			var text = ""
+			var info: GenerateCompletionInfo?
+			await withTaskCancellationHandler {
+				for await event in stream {
+					switch event {
+					case let .chunk(chunk): text += chunk
+					case let .info(completion): info = completion
+					default: break
+					}
+				}
+			} onCancel: {
+				generation.cancel()
 			}
+			await generation.value
+			logger.notice("Local \(label, privacy: .public) on \(modelID, privacy: .public): generation task finished (cancelled: \(Task.isCancelled, privacy: .public)), MLX active memory \(Memory.activeMemory) bytes")
+			return GenerationOutput(text: text, info: info)
 		}
 		try Task.checkCancellation()
 		let seconds = Date().timeIntervalSince(start)
+		let info = output.info
 		logger.notice("Local \(label, privacy: .public) on \(modelID, privacy: .public): \(String(format: "%.2f", seconds), privacy: .public) s, \(info?.promptTokenCount ?? -1) prompt tokens, \(info?.generationTokenCount ?? -1) output tokens, stop \(info.map { String(describing: $0.stopReason) } ?? "unknown", privacy: .public)")
-		return output
+		return output.text
 	}
+}
+
+private struct GenerationOutput: Sendable {
+	let text: String
+	let info: GenerateCompletionInfo?
 }
 
 /// Temporary folders of downloads running in this process. Any other folder in `llm-tmp/` was

@@ -412,4 +412,109 @@ final class LocalModelHostTests: XCTestCase {
 			"load gemma4-e4b", "unload gemma4-e4b alive=false", "removal started", "removal done", "load gemma4-e4b",
 		])
 	}
+
+	// Catches: a caller cancelled while it waits for the old model's release going on to load its
+	// model anyway (a multi-GB load whose result is thrown away).
+	func testCancelledWaiterForAReleaseStartsNoLoad() async throws {
+		let events = Events()
+		let liveness = Liveness()
+		let host = makeTrackedHost(clock: TestClock(), events: events, liveness: liveness)
+		let generation = Gate()
+
+		let inUse = Task { try await host.withModel(gemma) { _ in await generation.wait() } }
+		await Task.megaYield()
+		let switching = Task { try await host.withModel(mistral) { $0.id } }
+		await Task.megaYield()
+		switching.cancel()
+		await Task.megaYield()
+		await generation.open()
+		try await inUse.value
+		do {
+			_ = try await switching.value
+			XCTFail("expected cancellation")
+		} catch {
+			XCTAssertTrue(error is CancellationError, "got \(error)")
+		}
+		await Task.megaYield()
+		let log = await events.log
+		XCTAssertEqual(log, ["load gemma4-e4b", "unload gemma4-e4b alive=false"], "no Mistral load")
+	}
+
+	// Catches: a caller cancelled while delete removes the files loading the model right after.
+	func testCancelledWaiterForARemovalStartsNoLoad() async throws {
+		let events = Events()
+		let liveness = Liveness()
+		let host = makeTrackedHost(clock: TestClock(), events: events, liveness: liveness)
+		let removal = Gate()
+		_ = try await host.withModel(gemma) { $0.id }
+
+		let delete = Task { try await host.unload(modelID: gemma.id) { await removal.wait() } }
+		await Task.megaYield()
+		let late = Task { try await host.withModel(gemma) { $0.id } }
+		await Task.megaYield()
+		late.cancel()
+		await Task.megaYield()
+		await removal.open()
+		try await delete.value
+		do {
+			_ = try await late.value
+			XCTFail("expected cancellation")
+		} catch {
+			XCTAssertTrue(error is CancellationError, "got \(error)")
+		}
+		let log = await events.log
+		XCTAssertEqual(log, ["load gemma4-e4b", "unload gemma4-e4b alive=false"], "no load after the removal")
+		let loaded = await host.loadedModelID
+		XCTAssertNil(loaded)
+	}
+
+	// Catches: an already cancelled caller evicting the loaded model to make room for a load it
+	// will never use.
+	func testCancelledCallerDoesNotEvictTheLoadedModel() async throws {
+		let events = Events()
+		let liveness = Liveness()
+		let host = makeTrackedHost(clock: TestClock(), events: events, liveness: liveness)
+		_ = try await host.withModel(gemma) { $0.id }
+
+		let cancelled = Task { try await host.withModel(mistral) { $0.id } }
+		cancelled.cancel()
+		do {
+			_ = try await cancelled.value
+			XCTFail("expected cancellation")
+		} catch {
+			XCTAssertTrue(error is CancellationError, "got \(error)")
+		}
+		let log = await events.log
+		XCTAssertEqual(log, ["load gemma4-e4b"], "Gemma stays loaded")
+		let loaded = await host.loadedModelID
+		XCTAssertEqual(loaded, "gemma4-e4b")
+	}
+
+	// Catches: an already cancelled caller joining a load in progress and holding a use that a
+	// switch would then have to wait for.
+	func testCancelledCallerDoesNotJoinALoad() async throws {
+		let clock = TestClock()
+		let events = Events()
+		let gate = Gate()
+		let host = makeHost(clock: clock, events: events, loadGate: gate)
+
+		let first = Task { try await host.withModel(gemma) { $0 } }
+		await Task.megaYield()
+		let cancelled = Task { try await host.withModel(gemma) { $0 } }
+		cancelled.cancel()
+		await Task.megaYield()
+		// Open the load before waiting on the cancelled caller, so a host that lets it join
+		// fails this test (it gets the model) instead of hanging it.
+		await gate.open()
+		do {
+			_ = try await cancelled.value
+			XCTFail("expected cancellation")
+		} catch {
+			XCTAssertTrue(error is CancellationError, "got \(error)")
+		}
+		let result = try await first.value
+		XCTAssertEqual(result, "container-gemma4-e4b")
+		let loads = await events.count("load gemma4-e4b")
+		XCTAssertEqual(loads, 1)
+	}
 }

@@ -149,8 +149,9 @@ public actor LocalModelHost<Model: Sendable> {
 		}
 	}
 
-	/// Returns the model with one use counted for it. Throws only if the load fails, in which case
-	/// no use is left counted.
+	/// Returns the model with one use counted for it. Throws if the load fails, or with
+	/// `CancellationError` if the caller is cancelled before it would join, start or make room for
+	/// a load. No use is left counted when it throws.
 	private func acquire(_ model: LocalModel) async throws -> Model {
 		while true {
 			switch nextStep(for: model.id) {
@@ -158,6 +159,9 @@ public actor LocalModelHost<Model: Sendable> {
 				beginUse(model.id)
 				return loaded
 			case let .join(task):
+				// A caller cancelled while it waited (for a release or a removal) stops here
+				// instead of waiting on, or starting, a multi-GB load its body would discard.
+				try Task.checkCancellation()
 				// Counted before waiting, so a switch that arrives during the load waits for
 				// this caller too instead of releasing the model before it is used.
 				return try await awaitLoad(task, modelID: model.id)
@@ -168,8 +172,10 @@ public actor LocalModelHost<Model: Sendable> {
 			case let .waitForRemoval(removal):
 				await removal.value
 			case .releaseOther:
+				try Task.checkCancellation()  // don't evict the other model for a cancelled caller
 				await release()
 			case .startLoad:
+				try Task.checkCancellation()
 				let task = Task { try await self.runLoad(model) }
 				state = .loading(modelID: model.id, task: task)
 				return try await awaitLoad(task, modelID: model.id)
