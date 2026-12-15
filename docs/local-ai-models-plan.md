@@ -1,5 +1,15 @@
 # Local AI models for AI Transforms
 
+**Status (2026-12-15):** Phases 0-4 are implemented on branch `feat/local-ai-models`. Phase 5's manual checks are pending.
+
+Known follow-ups:
+
+- Swift Testing crashes with signal 11 in HexCore (inherited from before this branch); XCTest passes.
+- The app target has no runnable test target. The reducer tests ran in scratch packages outside the repo.
+- FluidAudio still tracks `main`.
+- Parakeet Unified and Ultra are worth evaluating.
+- The Gemma 4 license question is still open.
+
 ## Goal
 
 Let AI Transforms run on a model downloaded to the Mac, picked and downloaded from the AI Transforms screen the same way the Transcription Model list works. The existing API setup stays available.

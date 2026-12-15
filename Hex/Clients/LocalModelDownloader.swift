@@ -21,12 +21,6 @@ struct LocalModelDownloader: Sendable {
 	/// Requests in flight at once.
 	var lanes = 8
 
-	#if DEBUG
-	/// Runs on the temporary folder after the last byte arrives and before verification.
-	/// The Debug harness uses it to corrupt a file and check that verification rejects it.
-	var beforeVerify: (@Sendable (URL) throws -> Void)?
-	#endif
-
 	/// Downloads `model` into `LocalModelStorage.modelFolder(for:in: base)`.
 	func download(
 		_ model: LocalModel,
@@ -57,10 +51,6 @@ struct LocalModelDownloader: Sendable {
 			let downloadSeconds = Date().timeIntervalSince(start)
 			let megabytesPerSecond = Double(model.totalBytes) / max(downloadSeconds, 0.001) / 1_000_000
 			logger.notice("Local model download finished: \(model.id, privacy: .public) in \(String(format: "%.1f", downloadSeconds), privacy: .public) s (\(String(format: "%.1f", megabytesPerSecond), privacy: .public) MB/s)")
-
-			#if DEBUG
-			try beforeVerify?(temporaryFolder)
-			#endif
 
 			let verifyStart = Date()
 			try LocalModelStorage.verify(model, in: temporaryFolder)

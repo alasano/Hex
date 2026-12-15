@@ -23,7 +23,6 @@
 		C0FFEE0000000000000000C2 /* MLXLMCommon in Frameworks */ = {isa = PBXBuildFile; productRef = C0FFEE0000000000000000B2 /* MLXLMCommon */; };
 		C0FFEE0000000000000000C3 /* MLXHuggingFace in Frameworks */ = {isa = PBXBuildFile; productRef = C0FFEE0000000000000000B3 /* MLXHuggingFace */; };
 		C0FFEE0000000000000000C4 /* Tokenizers in Frameworks */ = {isa = PBXBuildFile; productRef = C0FFEE0000000000000000B4 /* Tokenizers */; };
-		C0FFEE0000000000000000C5 /* HuggingFace in Frameworks */ = {isa = PBXBuildFile; productRef = C0FFEE0000000000000000B5 /* HuggingFace */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -93,7 +92,6 @@
 				C0FFEE0000000000000000C2 /* MLXLMCommon in Frameworks */,
 				C0FFEE0000000000000000C3 /* MLXHuggingFace in Frameworks */,
 				C0FFEE0000000000000000C4 /* Tokenizers in Frameworks */,
-				C0FFEE0000000000000000C5 /* HuggingFace in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -184,7 +182,6 @@
 				C0FFEE0000000000000000B2 /* MLXLMCommon */,
 				C0FFEE0000000000000000B3 /* MLXHuggingFace */,
 				C0FFEE0000000000000000B4 /* Tokenizers */,
-				C0FFEE0000000000000000B5 /* HuggingFace */,
 			);
 			productName = "Hex AI";
 			productReference = 47E05DEE2D444EC600D26DA6 /* Hex AI.app */;
@@ -231,7 +228,6 @@
 				47E16A602EC6C9D300885CF7 /* XCRemoteSwiftPackageReference "FluidAudio" */,
 				C0FFEE0000000000000000A1 /* XCRemoteSwiftPackageReference "mlx-swift-lm" */,
 				C0FFEE0000000000000000A2 /* XCRemoteSwiftPackageReference "swift-transformers" */,
-				C0FFEE0000000000000000A3 /* XCRemoteSwiftPackageReference "swift-huggingface" */,
 			);
 			preferredProjectObjectVersion = 77;
 			productRefGroup = 47E05DEF2D444EC600D26DA6 /* Products */;
@@ -679,14 +675,6 @@
 				minimumVersion = 1.3.0;
 			};
 		};
-		C0FFEE0000000000000000A3 /* XCRemoteSwiftPackageReference "swift-huggingface" */ = {
-			isa = XCRemoteSwiftPackageReference;
-			repositoryURL = "https://github.com/huggingface/swift-huggingface";
-			requirement = {
-				kind = upToNextMajorVersion;
-				minimumVersion = 0.9.0;
-			};
-		};
 /* End XCRemoteSwiftPackageReference section */
 
 /* Begin XCSwiftPackageProductDependency section */
@@ -763,11 +751,6 @@
 			isa = XCSwiftPackageProductDependency;
 			package = C0FFEE0000000000000000A2 /* XCRemoteSwiftPackageReference "swift-transformers" */;
 			productName = Tokenizers;
-		};
-		C0FFEE0000000000000000B5 /* HuggingFace */ = {
-			isa = XCSwiftPackageProductDependency;
-			package = C0FFEE0000000000000000A3 /* XCRemoteSwiftPackageReference "swift-huggingface" */;
-			productName = HuggingFace;
 		};
 /* End XCSwiftPackageProductDependency section */
 	};
