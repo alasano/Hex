@@ -39,7 +39,8 @@ The app uses **The Composable Architecture (TCA)** for state management. Key arc
 - `KeyEventMonitorClient`: Global hotkey monitoring via Sauce framework
 
 ### Key Dependencies
-- **WhisperKit**: Core ML transcription (tracking main branch)
+- **WhisperKit**: Core ML transcription, from the `argmax-oss-swift` package (WhisperKit's successor)
+- **mlx-swift-lm**: runs local LLMs for AI Transforms (MLX, Apple Silicon)
 - **FluidAudio (Parakeet)**: Core ML ASR (multilingual) default model
 - **Sauce**: Keyboard event monitoring
 - **Sparkle**: Auto-updates (feed: https://hex-updates.s3.amazonaws.com/appcast.xml)
@@ -91,7 +92,8 @@ The app uses **The Composable Architecture (TCA)** for state management. Key arc
 
 ### Packages
 
-- WhisperKit: `https://github.com/argmaxinc/WhisperKit`
+- WhisperKit: `https://github.com/argmaxinc/argmax-oss-swift` (product `WhisperKit`)
+- mlx-swift-lm: `https://github.com/ml-explore/mlx-swift-lm`, with `swift-transformers` (Tokenizers) and `swift-huggingface` (HuggingFace). MLX's Metal shaders need Xcode's Metal Toolchain (`xcodebuild -downloadComponent MetalToolchain`) and only build through `xcodebuild`, not `swift build`.
 - FluidAudio: `https://github.com/FluidInference/FluidAudio.git` (link `FluidAudio` to Hex target)
 
 ### Entitlements (Sandbox)
