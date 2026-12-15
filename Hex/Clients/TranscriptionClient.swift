@@ -241,17 +241,15 @@ actor TranscriptionClientLive {
     let startAll = Date()
     if isParakeet(model) {
       transcriptionLogger.notice("Transcribing with Parakeet model=\(model) file=\(url.lastPathComponent)")
-      let startLoad = Date()
-      try await downloadAndLoadModel(variant: model) { p in
-        progressCallback(p)
-      }
-      transcriptionLogger.info("Parakeet ensureLoaded took \(String(format: "%.2f", Date().timeIntervalSince(startLoad)))s")
       let preparedClip = try ParakeetClipPreparer.ensureMinimumDuration(url: url, logger: parakeetLogger)
       defer { preparedClip.cleanup() }
-      let startTx = Date()
-      let text = try await parakeet.transcribe(preparedClip.url)
-      transcriptionLogger.info("Parakeet transcription took \(String(format: "%.2f", Date().timeIntervalSince(startTx)))s")
-      transcriptionLogger.info("Parakeet request total elapsed \(String(format: "%.2f", Date().timeIntervalSince(startAll)))s")
+      // Loads the model if needed and transcribes in one step, so a Settings download of another
+      // Parakeet model can't swap the model in between.
+      let text = try await parakeet.transcribe(preparedClip.url, modelName: model) { p in
+        progressCallback(p)
+      }
+      currentModelName = model
+      transcriptionLogger.info("Parakeet load and transcription took \(String(format: "%.2f", Date().timeIntervalSince(startAll)))s")
       return text
     }
     let model = await resolveVariant(model)
