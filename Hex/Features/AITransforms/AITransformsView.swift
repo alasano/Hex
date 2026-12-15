@@ -126,141 +126,28 @@ struct AITransformsView: View {
 					}
 				}
 
-				// API Configuration Section
+				// AI Model Section: a model on this Mac, or an API provider
 				GroupBox {
 					VStack(alignment: .leading, spacing: 12) {
-						// Provider Row
-						HStack {
-							Image(systemName: "server.rack")
-								.foregroundStyle(.secondary)
-							Text("Provider")
-							Spacer()
-							Picker("Provider", selection: $store.hexSettings.aiProviderType) {
-								Text("OpenAI").tag(AIProviderType.openai)
-								Text("OpenAI-compatible").tag(AIProviderType.openaiCompatible)
-							}
-							.labelsHidden()
-							.frame(width: 180)
+						Picker("Run Location", selection: $store.hexSettings.aiRunLocation) {
+							Text("Local").tag(AIRunLocation.local)
+							Text("API").tag(AIRunLocation.api)
 						}
+						.pickerStyle(.segmented)
+						.labelsHidden()
 
-						if store.hexSettings.aiProviderType == .openaiCompatible {
-							Divider()
-
-							// Base URL Row
-							HStack {
-								Image(systemName: "link")
-									.foregroundStyle(.secondary)
-								Text("Base URL")
-								Spacer()
-								TextField("https://api.cerebras.ai/v1", text: $store.hexSettings.aiCompatibleBaseURL)
-									.textFieldStyle(.roundedBorder)
-									.frame(width: 240)
-							}
-						}
-
-						Divider()
-
-						// API Key Row
-						HStack {
-							Image(systemName: "key.fill")
-								.foregroundStyle(.secondary)
-							Text(store.hexSettings.aiProviderType == .openai ? "OpenAI API Key" : "API Key")
-							Spacer()
-							if store.isAIProviderConfigured {
-								Image(systemName: "checkmark.circle.fill")
-									.foregroundColor(.green)
-								Text("Configured")
-									.foregroundStyle(.secondary)
-							} else {
-								Text("Not Set")
-									.foregroundStyle(.secondary)
-							}
-							Button(store.isAIProviderConfigured ? "Change" : "Configure") {
-								showingAPIKeySheet = true
-							}
-						}
-
-						Divider()
-
-						let presets = store.hexSettings.aiProviderType.modelPresets
-						let activePreset = store.hexSettings.aiProviderType.modelPreset(id: store.hexSettings.activeAIModelName)
-
-						// Model Row
-						HStack {
-							Image(systemName: "cpu")
-								.foregroundStyle(.secondary)
-							Text("Model")
-							Spacer()
-							Picker("Model", selection: modelSelection) {
-								ForEach(presets, id: \.id) { preset in
-									Text(preset.displayName).tag(preset.id)
-								}
-								Divider()
-								Text("Custom…").tag(Self.customModelTag)
-							}
-							.labelsHidden()
-							.frame(width: 240)
-						}
-
-						if activePreset == nil {
-							HStack {
-								Spacer()
-								TextField("Model ID", text: $store.hexSettings.activeAIModelName)
-									.textFieldStyle(.roundedBorder)
-									.frame(width: 240)
-							}
-						}
-
-						// Reasoning Effort Row
-						HStack {
-							Image(systemName: "brain")
-								.foregroundStyle(.secondary)
-							Text("Reasoning")
-							Spacer()
-							if let activePreset {
-								Picker("Reasoning", selection: $store.hexSettings.activeAIReasoningEffort) {
-									Text("Default (\(activePreset.defaultReasoningEffort))").tag("")
-									ForEach(activePreset.reasoningEfforts, id: \.self) { effort in
-										Text(effort).tag(effort)
-									}
-								}
-								.labelsHidden()
-								.frame(width: 180)
-							} else {
-								TextField("Model default", text: $store.hexSettings.activeAIReasoningEffort)
-									.textFieldStyle(.roundedBorder)
-									.frame(width: 180)
-							}
-						}
-
-						// Service Tier Row
-						HStack {
-							Image(systemName: "bolt")
-								.foregroundStyle(.secondary)
-							Text("Service Tier")
-							Spacer()
-							TextField("Default", text: $store.hexSettings.activeAIServiceTier)
-								.textFieldStyle(.roundedBorder)
-								.frame(width: 180)
-						}
-
-						// Max Output Tokens Row
-						HStack {
-							Image(systemName: "number")
-								.foregroundStyle(.secondary)
-							Text("Max Output Tokens")
-							Spacer()
-							TextField("32768", value: $store.hexSettings.aiMaxOutputTokens, format: .number)
-								.textFieldStyle(.roundedBorder)
-								.frame(width: 100)
+						if store.hexSettings.aiRunLocation == .local {
+							LocalModelList(store: store.scope(state: \.localModels, action: \.localModels))
+						} else {
+							apiRows
 						}
 					}
 					.padding(.vertical, 4)
 				} label: {
 					VStack(alignment: .leading, spacing: 4) {
-						Text("API Configuration")
+						Text("AI Model")
 							.font(.headline)
-						Text("Each provider keeps its own API key, model, reasoning effort, and service tier. Supported reasoning values depend on the model. Keys are stored securely in the macOS Keychain.")
+						Text("Local models run on this Mac. API keys are stored in the macOS Keychain.")
 							.settingsCaption()
 					}
 				}
@@ -269,7 +156,9 @@ struct AITransformsView: View {
 					HStack(spacing: 8) {
 						Image(systemName: "exclamationmark.triangle.fill")
 							.foregroundStyle(.orange)
-						Text("An API key is required to use AI Transforms. Configure your key above to enable these features.")
+						Text(store.hexSettings.aiRunLocation == .local
+							? "Download and select a model to use AI Transforms."
+							: "An API key is required to use AI Transforms. Configure your key above to enable these features.")
 							.font(.callout)
 							.foregroundStyle(.secondary)
 					}
@@ -287,7 +176,7 @@ struct AITransformsView: View {
 			APIKeyConfigSheet(
 				apiKeyInput: $apiKeyInput,
 				provider: store.hexSettings.aiProviderType,
-				isConfigured: store.isAIProviderConfigured,
+				isConfigured: store.hasAIAPIKey,
 				onSave: { key in
 					store.send(.saveAIAPIKey(key))
 				},
@@ -306,6 +195,136 @@ struct AITransformsView: View {
 			store.send(.checkAIAPIKey)
 		}
 		.enableInjection()
+	}
+
+	/// The API option: today's provider, key and model rows.
+	@ViewBuilder
+	private var apiRows: some View {
+		// Provider Row
+		HStack {
+			Image(systemName: "server.rack")
+				.foregroundStyle(.secondary)
+			Text("Provider")
+			Spacer()
+			Picker("Provider", selection: $store.hexSettings.aiProviderType) {
+				Text("OpenAI").tag(AIProviderType.openai)
+				Text("OpenAI-compatible").tag(AIProviderType.openaiCompatible)
+			}
+			.labelsHidden()
+			.frame(width: 180)
+		}
+
+		if store.hexSettings.aiProviderType == .openaiCompatible {
+			Divider()
+
+			// Base URL Row
+			HStack {
+				Image(systemName: "link")
+					.foregroundStyle(.secondary)
+				Text("Base URL")
+				Spacer()
+				TextField("https://api.cerebras.ai/v1", text: $store.hexSettings.aiCompatibleBaseURL)
+					.textFieldStyle(.roundedBorder)
+					.frame(width: 240)
+			}
+		}
+
+		Divider()
+
+		// API Key Row
+		HStack {
+			Image(systemName: "key.fill")
+				.foregroundStyle(.secondary)
+			Text(store.hexSettings.aiProviderType == .openai ? "OpenAI API Key" : "API Key")
+			Spacer()
+			if store.hasAIAPIKey {
+				Image(systemName: "checkmark.circle.fill")
+					.foregroundColor(.green)
+				Text("Configured")
+					.foregroundStyle(.secondary)
+			} else {
+				Text("Not Set")
+					.foregroundStyle(.secondary)
+			}
+			Button(store.hasAIAPIKey ? "Change" : "Configure") {
+				showingAPIKeySheet = true
+			}
+		}
+
+		Divider()
+
+		let presets = store.hexSettings.aiProviderType.modelPresets
+		let activePreset = store.hexSettings.aiProviderType.modelPreset(id: store.hexSettings.activeAIModelName)
+
+		// Model Row
+		HStack {
+			Image(systemName: "cpu")
+				.foregroundStyle(.secondary)
+			Text("Model")
+			Spacer()
+			Picker("Model", selection: modelSelection) {
+				ForEach(presets, id: \.id) { preset in
+					Text(preset.displayName).tag(preset.id)
+				}
+				Divider()
+				Text("Custom…").tag(Self.customModelTag)
+			}
+			.labelsHidden()
+			.frame(width: 240)
+		}
+
+		if activePreset == nil {
+			HStack {
+				Spacer()
+				TextField("Model ID", text: $store.hexSettings.activeAIModelName)
+					.textFieldStyle(.roundedBorder)
+					.frame(width: 240)
+			}
+		}
+
+		// Reasoning Effort Row
+		HStack {
+			Image(systemName: "brain")
+				.foregroundStyle(.secondary)
+			Text("Reasoning")
+			Spacer()
+			if let activePreset {
+				Picker("Reasoning", selection: $store.hexSettings.activeAIReasoningEffort) {
+					Text("Default (\(activePreset.defaultReasoningEffort))").tag("")
+					ForEach(activePreset.reasoningEfforts, id: \.self) { effort in
+						Text(effort).tag(effort)
+					}
+				}
+				.labelsHidden()
+				.frame(width: 180)
+			} else {
+				TextField("Model default", text: $store.hexSettings.activeAIReasoningEffort)
+					.textFieldStyle(.roundedBorder)
+					.frame(width: 180)
+			}
+		}
+
+		// Service Tier Row
+		HStack {
+			Image(systemName: "bolt")
+				.foregroundStyle(.secondary)
+			Text("Service Tier")
+			Spacer()
+			TextField("Default", text: $store.hexSettings.activeAIServiceTier)
+				.textFieldStyle(.roundedBorder)
+				.frame(width: 180)
+		}
+
+		// Max Output Tokens Row
+		HStack {
+			Image(systemName: "number")
+				.foregroundStyle(.secondary)
+			Text("Max Output Tokens")
+			Spacer()
+			TextField("32768", value: $store.hexSettings.aiMaxOutputTokens, format: .number)
+				.textFieldStyle(.roundedBorder)
+				.frame(width: 100)
+		}
 	}
 }
 
