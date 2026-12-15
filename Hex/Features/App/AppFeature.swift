@@ -109,6 +109,18 @@ struct AppFeature {
           await send(.settings(.set(\.shouldFlashModelSection, false)))
         }
 
+      case .transcription(.localAIModelMissing):
+        HexLog.app.notice("Local AI model missing - activating app and switching to AI Transforms")
+        state.activeTab = .aiTransforms
+        state.settings.localModels.shouldFlashLocalModels = true
+        return .run { send in
+          await MainActor.run {
+            NSApplication.shared.activate(ignoringOtherApps: true)
+          }
+          try? await Task.sleep(for: .seconds(2))
+          await send(.settings(.localModels(.set(\.shouldFlashLocalModels, false))))
+        }
+
       case .transcription:
         return .none
 
