@@ -42,4 +42,15 @@ final class AIModelSettingsTests: XCTestCase {
 		XCTAssertEqual(decoded.aiReasoningEffort, "none")
 		XCTAssertEqual(decoded.aiCompatibleReasoningEffort, "medium")
 	}
+
+	func testServiceTierIsPerProviderAndRoundTrips() throws {
+		var settings = HexSettings(aiProviderType: .openaiCompatible)
+		settings.activeAIServiceTier = "ultrafast"
+		XCTAssertEqual(settings.aiCompatibleServiceTier, "ultrafast")
+		XCTAssertEqual(settings.aiServiceTier, "", "OpenAI keeps omitting the service tier")
+
+		let decoded = try JSONDecoder().decode(HexSettings.self, from: JSONEncoder().encode(settings))
+		XCTAssertEqual(decoded.aiCompatibleServiceTier, "ultrafast")
+		XCTAssertEqual(decoded.aiServiceTier, "")
+	}
 }

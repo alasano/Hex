@@ -33,9 +33,10 @@ struct OpenAIClient: Sendable {
 	///   - baseURL: Base URL for the OpenAI-compatible provider (ignored for OpenAI)
 	///   - modelName: The model to use (e.g., "gpt-6-luna", "qwen-3.8-27b")
 	///   - reasoningEffort: Reasoning effort to request; empty omits it so the model default applies
+	///   - serviceTier: Service tier to request (e.g. "ultrafast"); empty omits it
 	///   - maxOutputTokens: Maximum tokens for the response
 	/// - Returns: The transformed text
-	var transformText: @Sendable (_ text: String, _ customPrompt: String, _ provider: AIProviderType, _ baseURL: String, _ modelName: String, _ reasoningEffort: String, _ maxOutputTokens: Int) async throws -> String
+	var transformText: @Sendable (_ text: String, _ customPrompt: String, _ provider: AIProviderType, _ baseURL: String, _ modelName: String, _ reasoningEffort: String, _ serviceTier: String, _ maxOutputTokens: Int) async throws -> String
 
 	/// Check if the given provider's API key is configured.
 	var isConfigured: @Sendable (_ provider: AIProviderType) async -> Bool = { _ in false }
@@ -45,7 +46,7 @@ extension OpenAIClient: DependencyKey {
 	static var liveValue: Self {
 		let live = OpenAIClientLive()
 		return Self(
-			transformText: { try await live.transformText($0, customPrompt: $1, provider: $2, baseURL: $3, modelName: $4, reasoningEffort: $5, maxOutputTokens: $6) },
+			transformText: { try await live.transformText($0, customPrompt: $1, provider: $2, baseURL: $3, modelName: $4, reasoningEffort: $5, serviceTier: $6, maxOutputTokens: $7) },
 			isConfigured: { await live.isConfigured($0) }
 		)
 	}
@@ -95,7 +96,7 @@ actor OpenAIClientLive {
 		await keychain.load(provider.apiKeyName) != nil
 	}
 
-	func transformText(_ text: String, customPrompt: String, provider: AIProviderType, baseURL: String, modelName: String, reasoningEffort: String, maxOutputTokens: Int) async throws -> String {
+	func transformText(_ text: String, customPrompt: String, provider: AIProviderType, baseURL: String, modelName: String, reasoningEffort: String, serviceTier: String, maxOutputTokens: Int) async throws -> String {
 		guard let apiKey = await keychain.load(provider.apiKeyName) else {
 			throw OpenAIError.apiKeyNotConfigured
 		}
@@ -108,7 +109,9 @@ actor OpenAIClientLive {
 		"""
 		let userInput = "Rewrite the following text:\n\n\(text)"
 
-		logger.info("Transforming text with \(provider.rawValue, privacy: .public) (model: \(modelName, privacy: .public), reasoning effort: \(reasoningEffort.isEmpty ? "default" : reasoningEffort, privacy: .public))")
+		let tier = serviceTier.trimmingCharacters(in: .whitespacesAndNewlines)
+
+		logger.info("Transforming text with \(provider.rawValue, privacy: .public) (model: \(modelName, privacy: .public), reasoning effort: \(reasoningEffort.isEmpty ? "default" : reasoningEffort, privacy: .public), service tier: \(tier.isEmpty ? "default" : tier, privacy: .public))")
 
 		let url: URL
 		var body: [String: Any]
@@ -145,6 +148,10 @@ actor OpenAIClientLive {
 			if !reasoningEffort.isEmpty {
 				body["reasoning_effort"] = reasoningEffort
 			}
+		}
+
+		if !tier.isEmpty {
+			body["service_tier"] = tier
 		}
 
 		var request = URLRequest(url: url)

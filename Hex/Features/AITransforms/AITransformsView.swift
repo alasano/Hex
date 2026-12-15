@@ -233,6 +233,17 @@ struct AITransformsView: View {
 							}
 						}
 
+						// Service Tier Row
+						HStack {
+							Image(systemName: "bolt")
+								.foregroundStyle(.secondary)
+							Text("Service Tier")
+							Spacer()
+							TextField("Default", text: $store.hexSettings.activeAIServiceTier)
+								.textFieldStyle(.roundedBorder)
+								.frame(width: 180)
+						}
+
 						// Max Output Tokens Row
 						HStack {
 							Image(systemName: "number")
@@ -249,7 +260,7 @@ struct AITransformsView: View {
 					VStack(alignment: .leading, spacing: 4) {
 						Text("API Configuration")
 							.font(.headline)
-						Text("Each provider keeps its own API key, model, and reasoning effort. Supported reasoning values depend on the model. Keys are stored securely in the macOS Keychain.")
+						Text("Each provider keeps its own API key, model, reasoning effort, and service tier. Supported reasoning values depend on the model. Keys are stored securely in the macOS Keychain.")
 							.settingsCaption()
 					}
 				}

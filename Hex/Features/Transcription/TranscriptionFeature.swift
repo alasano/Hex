@@ -563,13 +563,14 @@ private extension TranscriptionFeature {
       let baseURL = state.hexSettings.aiCompatibleBaseURL
       let modelName = state.hexSettings.activeAIModelName
       let reasoningEffort = state.hexSettings.activeAIReasoningEffort
+      let serviceTier = state.hexSettings.activeAIServiceTier
       let maxOutputTokens = state.hexSettings.aiMaxOutputTokens
 
       transcriptionFeatureLogger.info("Starting AI transformation (provider: \(provider.rawValue), model: \(modelName))")
 
       return .run { [openAI] send in
         do {
-          let transformedText = try await openAI.transformText(modifiedResult, aiTransformPrompt, provider, baseURL, modelName, reasoningEffort, maxOutputTokens)
+          let transformedText = try await openAI.transformText(modifiedResult, aiTransformPrompt, provider, baseURL, modelName, reasoningEffort, serviceTier, maxOutputTokens)
           await send(.aiTransformResult(transformedText, audioURL, duration))
         } catch {
           HexLog.ai.error("AI transformation failed: \(error.localizedDescription, privacy: .public)")
