@@ -93,7 +93,7 @@ The app uses **The Composable Architecture (TCA)** for state management. Key arc
 ### Packages
 
 - WhisperKit: `https://github.com/argmaxinc/argmax-oss-swift` (product `WhisperKit`)
-- mlx-swift-lm: `https://github.com/ml-explore/mlx-swift-lm`, with `swift-transformers` (Tokenizers) and `swift-huggingface` (HuggingFace). MLX's Metal shaders need Xcode's Metal Toolchain (`xcodebuild -downloadComponent MetalToolchain`) and only build through `xcodebuild`, not `swift build`.
+- mlx-swift-lm: `https://github.com/ml-explore/mlx-swift-lm`, with `swift-transformers` (Tokenizers). The tokenizer loader comes from mlx-swift-lm's `MLXHuggingFace` product. MLX's Metal shaders need Xcode's Metal Toolchain (`xcodebuild -downloadComponent MetalToolchain`) and only build through `xcodebuild`, not `swift build`.
 - FluidAudio: `https://github.com/FluidInference/FluidAudio.git` (link `FluidAudio` to Hex target)
 
 ### Entitlements (Sandbox)

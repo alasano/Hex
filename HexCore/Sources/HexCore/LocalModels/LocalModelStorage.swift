@@ -53,18 +53,18 @@ public enum LocalModelStorage {
 
 	/// Every catalog file is present with its catalog size. No hashing: this runs whenever the
 	/// UI asks, and the files were hashed once before the folder was moved into place.
-	public static func isDownloaded(_ model: LocalModel, in folder: URL, fileManager: FileManager = .default) -> Bool {
+	public static func isDownloaded(_ model: LocalModel, in folder: URL) -> Bool {
 		model.files.allSatisfy { file in
-			size(of: folder.appendingPathComponent(file.path), fileManager: fileManager) == file.size
+			size(of: folder.appendingPathComponent(file.path)) == file.size
 		}
 	}
 
 	/// Checks every catalog file in `folder`: present, the catalog size, the catalog SHA-256.
 	/// Sizes are checked for all files before any hashing, so a short file fails fast.
-	public static func verify(_ model: LocalModel, in folder: URL, fileManager: FileManager = .default) throws {
+	public static func verify(_ model: LocalModel, in folder: URL) throws {
 		for file in model.files {
 			let url = folder.appendingPathComponent(file.path)
-			guard let actual = size(of: url, fileManager: fileManager) else {
+			guard let actual = size(of: url) else {
 				throw LocalModelVerificationError.missingFile(path: file.path)
 			}
 			guard actual == file.size else {
@@ -93,8 +93,8 @@ public enum LocalModelStorage {
 		return hasher.finalize().map { String(format: "%02x", $0) }.joined()
 	}
 
-	private static func size(of url: URL, fileManager: FileManager) -> Int64? {
-		guard let attributes = try? fileManager.attributesOfItem(atPath: url.path),
+	private static func size(of url: URL) -> Int64? {
+		guard let attributes = try? FileManager.default.attributesOfItem(atPath: url.path),
 		      attributes[.type] as? FileAttributeType == .typeRegular
 		else { return nil }
 		return (attributes[.size] as? NSNumber)?.int64Value

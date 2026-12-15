@@ -40,7 +40,6 @@ final class LocalModelCatalogTests: XCTestCase {
 		XCTAssertEqual(LocalModelCatalog.model(id: "gemma4-e4b")?.displayName, "Gemma 4 E4B")
 		XCTAssertEqual(LocalModelCatalog.model(id: "mistral-small-3.2")?.displayName, "Mistral Small 3.2")
 		XCTAssertNil(LocalModelCatalog.model(id: ""))
-		XCTAssertNil(LocalModelCatalog.model(id: "gpt-oss-20b"))
 	}
 
 	func testCuratedStarsAndStopTokens() throws {

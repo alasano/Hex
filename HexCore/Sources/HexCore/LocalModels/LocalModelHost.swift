@@ -83,9 +83,9 @@ public actor LocalModelHost<Model: Sendable> {
 		return try outcome.get()
 	}
 
-	/// Releases the loaded model, after any load in progress finishes and the model's uses end,
-	/// e.g. before deleting it. With `modelID`, only that model is released.
-	public func unload(modelID: String? = nil) async {
+	/// Releases `modelID` if it is the loaded model, after any load in progress finishes and the
+	/// model's uses end, e.g. before deleting it. Other models are left alone.
+	public func unload(modelID: String) async {
 		while true {
 			switch nextUnloadStep(for: modelID) {
 			case let .waitForLoad(task): _ = try? await task.value
@@ -226,11 +226,11 @@ public actor LocalModelHost<Model: Sendable> {
 		case nothing
 	}
 
-	private func nextUnloadStep(for modelID: String?) -> UnloadStep {
+	private func nextUnloadStep(for modelID: String) -> UnloadStep {
 		switch state {
-		case let .loading(id, task) where modelID == nil || modelID == id: return .waitForLoad(task)
-		case let .releasing(id, done) where modelID == nil || modelID == id: return .waitForRelease(done)
-		case let .loaded(id, _) where modelID == nil || modelID == id: return .release
+		case let .loading(id, task) where modelID == id: return .waitForLoad(task)
+		case let .releasing(id, done) where modelID == id: return .waitForRelease(done)
+		case let .loaded(id, _) where modelID == id: return .release
 		default: return .nothing
 		}
 	}

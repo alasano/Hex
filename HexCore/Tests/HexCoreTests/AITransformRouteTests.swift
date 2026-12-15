@@ -14,6 +14,6 @@ final class AITransformRouteTests: XCTestCase {
 
 	func testLocalWithEmptyOrUnknownIDIsMissing() {
 		XCTAssertEqual(AITransformRoute(runLocation: .local, localModelID: ""), .localModelMissing)
-		XCTAssertEqual(AITransformRoute(runLocation: .local, localModelID: "gpt-oss-20b"), .localModelMissing)
+		XCTAssertEqual(AITransformRoute(runLocation: .local, localModelID: "not-a-model"), .localModelMissing)
 	}
 }

@@ -1,6 +1,6 @@
 # Local AI models for AI Transforms
 
-**Status (2026-12-15):** Phases 0-4 are implemented on branch `feat/local-ai-models`. Phase 5's manual checks are pending.
+**Status (2026-12-15):** Phases 0-4 are implemented on branch `feat/local-ai-models`. Phase 5's manual checks are pending. The Debug measurement harness was removed and the direct swift-huggingface link dropped (phase 0 text stays as history).
 
 Known follow-ups:
 

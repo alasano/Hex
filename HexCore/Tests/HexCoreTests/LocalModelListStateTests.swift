@@ -86,7 +86,7 @@ final class LocalModelListStateTests: XCTestCase {
 	}
 
 	func testUnknownModelCannotDownload() {
-		XCTAssertFalse(LocalModelListState().canStartDownload("gpt-oss-20b"))
+		XCTAssertFalse(LocalModelListState().canStartDownload("not-a-model"))
 		XCTAssertFalse(LocalModelListState().canStartDownload(""))
 	}
 
@@ -105,7 +105,7 @@ final class LocalModelListStateTests: XCTestCase {
 	}
 
 	func testStaleLocalModelIDCountsAsNoneSelected() {
-		let stale = "gpt-oss-20b"
+		let stale = "not-a-model"
 		XCTAssertFalse(
 			AITransformReadiness.isReady(runLocation: .local, localModelID: stale, downloadedLocalModels: [stale], hasAPIKey: true),
 			"An ID outside the catalog is never ready, even if something claims it is on disk"
@@ -128,7 +128,7 @@ final class LocalModelListStateTests: XCTestCase {
 		var state = LocalModelListState()
 		state.setDownloaded([mistral])
 		XCTAssertTrue(state.downloadSelectsModel(currentSelection: ""), "Nothing selected")
-		XCTAssertTrue(state.downloadSelectsModel(currentSelection: "gpt-oss-20b"), "Unknown or stale ID")
+		XCTAssertTrue(state.downloadSelectsModel(currentSelection: "not-a-model"), "Unknown or stale ID")
 		XCTAssertTrue(state.downloadSelectsModel(currentSelection: gemma), "Selected but not downloaded")
 	}
 }
