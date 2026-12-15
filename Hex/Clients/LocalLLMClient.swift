@@ -41,7 +41,10 @@ struct LocalLLMClient: Sendable {
 }
 
 extension LocalLLMClient: DependencyKey {
-	static var liveValue: Self { .live(LocalLLMClientLive()) }
+	/// One instance for the app, so the one-model rule and the download bookkeeping hold however
+	/// often the dependency is read.
+	private static let sharedLive = LocalLLMClientLive()
+	static let liveValue: Self = .live(sharedLive)
 
 	static func live(_ live: LocalLLMClientLive) -> Self {
 		Self(
@@ -80,6 +83,12 @@ enum LocalLLMError: Error, LocalizedError {
 final class LocalLLMClientLive: Sendable {
 	/// `Application Support/com.alasano.Hex`.
 	let base: URL
+
+	/// Where downloaded models are kept, `Application Support/com.alasano.Hex`.
+	static var defaultBase: URL {
+		FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+			.appendingPathComponent("com.alasano.Hex", isDirectory: true)
+	}
 	private let downloader: LocalModelDownloader
 	private let host: LocalModelHost<ModelContainer>
 	private let downloads = ActiveDownloads()
@@ -88,8 +97,7 @@ final class LocalLLMClientLive: Sendable {
 		idleDelay: Duration = LocalTransform.idleUnloadDelay,
 		downloader: LocalModelDownloader = LocalModelDownloader()
 	) {
-		let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-		let base = support.appendingPathComponent("com.alasano.Hex", isDirectory: true)
+		let base = Self.defaultBase
 		self.base = base
 		self.downloader = downloader
 		self.host = LocalModelHost<ModelContainer>(
@@ -132,10 +140,14 @@ final class LocalLLMClientLive: Sendable {
 
 	func delete(_ modelID: String) async throws {
 		let model = try catalogModel(modelID)
-		await host.unload(modelID: modelID)
 		let folder = LocalModelStorage.modelFolder(for: model, in: base)
-		if FileManager.default.fileExists(atPath: folder.path) {
-			try FileManager.default.removeItem(at: folder)
+		// Under the host's control: no load of this model can start until the folder is gone, so
+		// one that arrives meanwhile fails cleanly with `notDownloaded` instead of reading files
+		// as they are removed.
+		try await host.unload(modelID: modelID) {
+			if FileManager.default.fileExists(atPath: folder.path) {
+				try FileManager.default.removeItem(at: folder)
+			}
 		}
 		logger.notice("Local model deleted: \(modelID, privacy: .public)")
 	}
@@ -234,7 +246,7 @@ private actor ActiveDownloads {
 	func begin(_ folder: URL, removingStaleIn root: URL) {
 		let fm = FileManager.default
 		let existing = (try? fm.contentsOfDirectory(at: root, includingPropertiesForKeys: nil)) ?? []
-		for stale in existing where !folders.contains(where: { $0.standardizedFileURL == stale.standardizedFileURL }) {
+		for stale in LocalModelStorage.staleTemporaryFolders(existing, active: Array(folders)) {
 			try? fm.removeItem(at: stale)
 			logger.notice("Removed stale local model download folder \(stale.lastPathComponent, privacy: .public)")
 		}

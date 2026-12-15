@@ -9,18 +9,34 @@ private actor Events {
 	func count(_ event: String) -> Int { log.filter { $0 == event }.count }
 }
 
-/// Holds callers until the test opens it.
+/// Holds callers until the test opens it. A cancelled caller stops waiting, so code that runs in
+/// a cancelled task notices (see `testCancellingAWaitingCallerKeepsTheLoad`).
 private actor Gate {
 	private var isOpen = false
-	private var waiters: [CheckedContinuation<Void, Never>] = []
+	private var waiters: [Int: CheckedContinuation<Void, Never>] = [:]
+	private var nextID = 0
+
 	func wait() async {
 		if isOpen { return }
-		await withCheckedContinuation { waiters.append($0) }
+		let id = nextID
+		nextID += 1
+		await withTaskCancellationHandler {
+			await withCheckedContinuation { continuation in
+				if isOpen || Task.isCancelled { continuation.resume() } else { waiters[id] = continuation }
+			}
+		} onCancel: {
+			Task { await self.release(id) }
+		}
 	}
+
 	func open() {
 		isOpen = true
-		waiters.forEach { $0.resume() }
-		waiters = []
+		waiters.values.forEach { $0.resume() }
+		waiters = [:]
+	}
+
+	private func release(_ id: Int) {
+		waiters.removeValue(forKey: id)?.resume()
 	}
 }
 
@@ -63,10 +79,31 @@ final class LocalModelHostTests: XCTestCase {
 			load: { model in
 				await events.append("load \(model.id)")
 				if let loadGate { await loadGate.wait() }
+				if Task.isCancelled {
+					// The load ran in a cancelled task: a host tied it to some caller's cancellation.
+					await events.append("load \(model.id) cancelled")
+					throw CancellationError()
+				}
 				if failLoads { throw LoadFailed() }
 				return "container-\(model.id)"
 			},
 			didUnload: { id in await events.append("unload \(id)") }
+		)
+	}
+
+	/// A host over class containers that records loads and whether the container was still
+	/// alive when `didUnload` ran.
+	private func makeTrackedHost(clock: TestClock<Duration>, events: Events, liveness: Liveness) -> LocalModelHost<FakeContainer> {
+		LocalModelHost<FakeContainer>(
+			idleDelay: .seconds(600),
+			clock: clock,
+			load: { model in
+				await events.append("load \(model.id)")
+				let container = FakeContainer(id: model.id)
+				liveness.track(container)
+				return container
+			},
+			didUnload: { id in await events.append("unload \(id) alive=\(liveness.isAlive(id))") }
 		)
 	}
 
@@ -276,8 +313,9 @@ final class LocalModelHostTests: XCTestCase {
 		])
 	}
 
-	// Catches: Escape during a preload (phase 3 cancels the preload task) aborting the load,
-	// so the transform that follows has to load again from scratch.
+	// Catches: Escape during a preload (phase 3 cancels the preload task) aborting the shared
+	// load, so the transform that follows has to load again from scratch. The fake load notices
+	// cancellation, so a host that runs the load in the first caller's task fails this test.
 	func testCancellingAWaitingCallerKeepsTheLoad() async throws {
 		let clock = TestClock()
 		let events = Events()
@@ -287,12 +325,91 @@ final class LocalModelHostTests: XCTestCase {
 		let preload = Task { try await host.withModel(gemma) { $0 } }
 		await Task.megaYield()
 		preload.cancel()
+		await Task.megaYield()
 		await gate.open()
 		_ = try? await preload.value
 
 		let result = try await host.withModel(gemma) { $0 }
 		XCTAssertEqual(result, "container-gemma4-e4b")
-		let loads = await events.count("load gemma4-e4b")
-		XCTAssertEqual(loads, 1)
+		let log = await events.log
+		XCTAssertEqual(log, ["load gemma4-e4b"], "one load, not cancelled, and reused")
+		let loaded = await host.loadedModelID
+		XCTAssertEqual(loaded, "gemma4-e4b")
+	}
+
+	// Catches: a switch releasing the old model while a transform is still generating with it,
+	// which clears MLX's cache under a live model and puts two models in memory.
+	func testSwitchWaitsForTheOldModelsUseToEnd() async throws {
+		let events = Events()
+		let liveness = Liveness()
+		let host = makeTrackedHost(clock: TestClock(), events: events, liveness: liveness)
+		let generation = Gate()
+
+		let inUse = Task { try await host.withModel(gemma) { _ in await generation.wait() } }
+		await Task.megaYield()
+		let switching = Task { try await host.withModel(mistral) { $0.id } }
+		await Task.megaYield()
+		var log = await events.log
+		XCTAssertEqual(log, ["load gemma4-e4b"], "no release and no second load while Gemma is in use")
+
+		await generation.open()
+		try await inUse.value
+		let result = try await switching.value
+		XCTAssertEqual(result, "mistral-small-3.2")
+		log = await events.log
+		XCTAssertEqual(log, ["load gemma4-e4b", "unload gemma4-e4b alive=false", "load mistral-small-3.2"])
+	}
+
+	// Catches: delete's unload clearing the cache under a transform that is still running.
+	func testExplicitUnloadWaitsForTheUseToEnd() async throws {
+		let events = Events()
+		let liveness = Liveness()
+		let host = makeTrackedHost(clock: TestClock(), events: events, liveness: liveness)
+		let generation = Gate()
+
+		let inUse = Task { try await host.withModel(gemma) { _ in await generation.wait() } }
+		await Task.megaYield()
+		let unload = Task { await host.unload(modelID: gemma.id) }
+		await Task.megaYield()
+		var log = await events.log
+		XCTAssertEqual(log, ["load gemma4-e4b"], "no release while Gemma is in use")
+
+		await generation.open()
+		try await inUse.value
+		await unload.value
+		log = await events.log
+		XCTAssertEqual(log, ["load gemma4-e4b", "unload gemma4-e4b alive=false"])
+		let loaded = await host.loadedModelID
+		XCTAssertNil(loaded)
+	}
+
+	// Catches: a transform loading the model again from a folder that delete is still removing.
+	func testNoLoadStartsWhileTheRemovalRuns() async throws {
+		let events = Events()
+		let liveness = Liveness()
+		let host = makeTrackedHost(clock: TestClock(), events: events, liveness: liveness)
+		let removal = Gate()
+		_ = try await host.withModel(gemma) { $0.id }
+
+		let delete = Task {
+			try await host.unload(modelID: gemma.id) {
+				await events.append("removal started")
+				await removal.wait()
+				await events.append("removal done")
+			}
+		}
+		await Task.megaYield()
+		let late = Task { try await host.withModel(gemma) { $0.id } }
+		await Task.megaYield()
+		var log = await events.log
+		XCTAssertEqual(log, ["load gemma4-e4b", "unload gemma4-e4b alive=false", "removal started"])
+
+		await removal.open()
+		try await delete.value
+		_ = try await late.value
+		log = await events.log
+		XCTAssertEqual(log, [
+			"load gemma4-e4b", "unload gemma4-e4b alive=false", "removal started", "removal done", "load gemma4-e4b",
+		])
 	}
 }

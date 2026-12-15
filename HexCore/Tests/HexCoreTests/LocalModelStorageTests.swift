@@ -72,11 +72,20 @@ final class LocalModelStorageTests: XCTestCase {
 		XCTAssertFalse(LocalModelStorage.isDownloaded(model, in: folder), "missing file")
 	}
 
-	// Catches: a folder where a file should be counting as present.
+	// Catches: a folder where a file should be counting as present. The catalog size is set to the
+	// directory's own reported size, so only the regular-file check can reject it.
 	func testIsDownloadedRejectsADirectoryInPlaceOfAFile() throws {
-		let model = fixtureModel(["weights": Data()])
-		let folder = LocalModelStorage.modelFolder(for: model, in: base)
-		try FileManager.default.createDirectory(at: folder.appendingPathComponent("weights"), withIntermediateDirectories: true)
+		let folder = LocalModelStorage.modelFolder(for: fixtureModel(["weights": Data()]), in: base)
+		let weights = folder.appendingPathComponent("weights")
+		try FileManager.default.createDirectory(at: weights, withIntermediateDirectories: true)
+		let directorySize = try XCTUnwrap(
+			(FileManager.default.attributesOfItem(atPath: weights.path)[.size] as? NSNumber)?.int64Value)
+		let model = LocalModel(
+			id: "fixture", displayName: "Fixture", repo: "owner/fixture-model",
+			revision: String(repeating: "a", count: 40),
+			files: [LocalModelFile(path: "weights", size: directorySize, sha256: String(repeating: "0", count: 64))],
+			totalBytes: directorySize, accuracyStars: 1, speedStars: 1, extraEOSTokens: []
+		)
 		XCTAssertFalse(LocalModelStorage.isDownloaded(model, in: folder))
 	}
 

@@ -44,6 +44,13 @@ public enum LocalModelStorage {
 		temporaryRoot(in: base).appendingPathComponent(UUID().uuidString, isDirectory: true)
 	}
 
+	/// Folders in `llm-tmp/` that no running download owns, which a crash or force quit left
+	/// behind. Compared by folder name, so a trailing slash on either URL doesn't matter.
+	public static func staleTemporaryFolders(_ existing: [URL], active: [URL]) -> [URL] {
+		let owned = Set(active.map(\.lastPathComponent))
+		return existing.filter { !owned.contains($0.lastPathComponent) }
+	}
+
 	/// Every catalog file is present with its catalog size. No hashing: this runs whenever the
 	/// UI asks, and the files were hashed once before the folder was moved into place.
 	public static func isDownloaded(_ model: LocalModel, in folder: URL, fileManager: FileManager = .default) -> Bool {

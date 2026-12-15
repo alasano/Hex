@@ -11,23 +11,6 @@ import HexCore
 
 private let logger = HexLog.ai
 
-enum LocalModelDownloadError: Error, LocalizedError {
-	case httpStatus(path: String, status: Int)
-	case unexpectedRange(path: String, contentRange: String?)
-	case wrongLength(path: String, expected: Int64, received: Int64)
-
-	var errorDescription: String? {
-		switch self {
-		case let .httpStatus(path, status):
-			return "Download of \(path) failed (HTTP \(status))"
-		case let .unexpectedRange(path, contentRange):
-			return "Download of \(path) returned the wrong byte range (\(contentRange ?? "none"))"
-		case let .wrongLength(path, expected, received):
-			return "Download of \(path) returned \(received) bytes, expected \(expected)"
-		}
-	}
-}
-
 /// Fetches a model's catalog files into a temporary folder, verifies every SHA-256, then moves
 /// the folder into place. Nothing is left in `llm-tmp/` after a failure or a cancel.
 ///
@@ -37,8 +20,6 @@ enum LocalModelDownloadError: Error, LocalizedError {
 struct LocalModelDownloader: Sendable {
 	/// Requests in flight at once.
 	var lanes = 8
-	/// Attempts per chunk before the download fails. Retries cover dropped connections only.
-	var attemptsPerChunk = 3
 
 	#if DEBUG
 	/// Runs on the temporary folder after the last byte arrives and before verification.
@@ -105,20 +86,13 @@ struct LocalModelDownloader: Sendable {
 
 	// MARK: - Chunks
 
+	/// One lane per worker. The first failed chunk stops the queue and cancels the other lanes
+	/// (`FailFastWorkers`), so a failure surfaces without downloading the rest of the model.
 	private func fetchAll(_ model: LocalModel, into folder: URL, counter: ProgressCounter) async throws {
-		let queue = ChunkQueue(LocalModelDownloadPlan.chunks(for: model.files))
-		try await withThrowingTaskGroup(of: Void.self) { group in
-			for _ in 0 ..< lanes {
-				group.addTask {
-					let lane = DownloadLane()
-					defer { lane.invalidate() }
-					while let chunk = await queue.next() {
-						try await fetch(chunk, of: model, into: folder, lane: lane, counter: counter)
-					}
-				}
-			}
-			// The first failure cancels the other lanes.
-			try await group.waitForAll()
+		let laneSessions = (0 ..< lanes).map { _ in DownloadLane() }
+		defer { laneSessions.forEach { $0.invalidate() } }
+		try await FailFastWorkers.run(LocalModelDownloadPlan.chunks(for: model.files), workers: lanes) { worker, chunk in
+			try await fetch(chunk, of: model, into: folder, lane: laneSessions[worker], counter: counter)
 		}
 	}
 
@@ -141,27 +115,17 @@ struct LocalModelDownloader: Sendable {
 			do {
 				try await lane.fetch(request, chunk: chunk, into: file, counter: counter)
 				return
-			} catch let error as URLError where error.code != .cancelled && attempt < attemptsPerChunk {
-				logger.notice("Local model chunk retry \(attempt) for \(chunk.path, privacy: .public) at \(chunk.offset): \(error.localizedDescription, privacy: .public)")
+			} catch where LocalModelDownloadRetry.shouldRetry(error, afterAttempt: attempt) {
 				attempt += 1
+				let delay = LocalModelDownloadRetry.delay(beforeAttempt: attempt)
+				logger.notice("Local model chunk \(chunk.path, privacy: .public) at \(chunk.offset) failed (\(error.localizedDescription, privacy: .public)); attempt \(attempt) in \(delay.components.seconds) s")
+				try await Task.sleep(for: delay)  // cancellable
 			}
 		}
 	}
 }
 
 // MARK: - Helpers
-
-/// Hands out chunks to lanes in plan order.
-private actor ChunkQueue {
-	private var chunks: [LocalModelDownloadChunk]
-	private var index = 0
-	init(_ chunks: [LocalModelDownloadChunk]) { self.chunks = chunks }
-	func next() -> LocalModelDownloadChunk? {
-		guard index < chunks.count else { return nil }
-		defer { index += 1 }
-		return chunks[index]
-	}
-}
 
 /// Counts bytes written across all lanes and reports progress at most ten times a second.
 private final class ProgressCounter: @unchecked Sendable {
@@ -210,8 +174,7 @@ private final class DownloadLane: NSObject, URLSessionDataDelegate, @unchecked S
 		var failure: Error?
 	}
 
-	private let lock = NSLock()
-	private var jobs: [Int: Job] = [:]
+	private let jobs = PendingRequests<Job>()
 	private var session: URLSession!
 
 	override init() {
@@ -229,19 +192,26 @@ private final class DownloadLane: NSObject, URLSessionDataDelegate, @unchecked S
 		session.invalidateAndCancel()
 	}
 
+	/// The job is registered before the URL task is resumed. A cancel that arrives before that
+	/// leaves a marker in `jobs`, `register` refuses the job, and the continuation is resumed here
+	/// with `CancellationError`. A cancel after registration cancels the URL task, and the delegate's
+	/// completion callback finds the job and resumes it. Either way the continuation resumes once.
 	func fetch(_ request: URLRequest, chunk: LocalModelDownloadChunk, into file: URL, counter: ProgressCounter) async throws {
 		let handle = try FileHandle(forWritingTo: file)
 		defer { try? handle.close() }
 		let task = session.dataTask(with: request)
+		let id = task.taskIdentifier
 		try await withTaskCancellationHandler {
 			try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
-				lock.lock()
-				jobs[task.taskIdentifier] = Job(chunk: chunk, handle: handle, counter: counter, continuation: continuation)
-				lock.unlock()
+				let job = Job(chunk: chunk, handle: handle, counter: counter, continuation: continuation)
+				guard jobs.register(id, job) else {
+					continuation.resume(throwing: CancellationError())
+					return
+				}
 				task.resume()
 			}
 		} onCancel: {
-			task.cancel()
+			if jobs.cancel(id) { task.cancel() }
 		}
 	}
 
@@ -253,51 +223,44 @@ private final class DownloadLane: NSObject, URLSessionDataDelegate, @unchecked S
 		didReceive response: URLResponse,
 		completionHandler: @escaping (URLSession.ResponseDisposition) -> Void
 	) {
-		lock.lock()
-		guard var job = jobs[dataTask.taskIdentifier] else {
-			lock.unlock()
-			completionHandler(.cancel)
-			return
+		let http = response as? HTTPURLResponse
+		let accepted = jobs.update(dataTask.taskIdentifier) { job -> Bool in
+			job.failure = LocalModelDownloadResponse.problem(
+				status: http?.statusCode ?? -1,
+				contentRange: http?.value(forHTTPHeaderField: "Content-Range"),
+				for: job.chunk)
+			return job.failure == nil
 		}
-		let failure = Self.check(response, for: job.chunk)
-		job.failure = failure
-		jobs[dataTask.taskIdentifier] = job
-		lock.unlock()
-		completionHandler(failure == nil ? .allow : .cancel)
+		completionHandler(accepted == true ? .allow : .cancel)
 	}
 
 	func urlSession(_: URLSession, dataTask: URLSessionDataTask, didReceive data: Data) {
-		lock.lock()
-		guard var job = jobs[dataTask.taskIdentifier], job.failure == nil else {
-			lock.unlock()
-			return
-		}
-		do {
-			guard job.received + Int64(data.count) <= job.chunk.length else {
-				throw LocalModelDownloadError.wrongLength(
-					path: job.chunk.path, expected: job.chunk.length, received: job.received + Int64(data.count))
+		let written = jobs.update(dataTask.taskIdentifier) { job -> (ProgressCounter, Bool)? in
+			guard job.failure == nil else { return nil }
+			do {
+				guard job.received + Int64(data.count) <= job.chunk.length else {
+					throw LocalModelDownloadError.wrongLength(
+						path: job.chunk.path, expected: job.chunk.length, received: job.received + Int64(data.count))
+				}
+				try job.handle.seek(toOffset: UInt64(job.chunk.offset + job.received))
+				try job.handle.write(contentsOf: data)
+				job.received += Int64(data.count)
+				return (job.counter, true)
+			} catch {
+				job.failure = error
+				return (job.counter, false)
 			}
-			try job.handle.seek(toOffset: UInt64(job.chunk.offset + job.received))
-			try job.handle.write(contentsOf: data)
-			job.received += Int64(data.count)
-		} catch {
-			job.failure = error
+		}
+		guard let (counter, ok) = written ?? nil else { return }
+		if ok {
+			counter.add(Int64(data.count))
+		} else {
 			dataTask.cancel()
 		}
-		jobs[dataTask.taskIdentifier] = job
-		let counter = job.counter
-		let failed = job.failure != nil
-		lock.unlock()
-		if !failed { counter.add(Int64(data.count)) }
 	}
 
 	func urlSession(_: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
-		lock.lock()
-		guard let job = jobs.removeValue(forKey: task.taskIdentifier) else {
-			lock.unlock()
-			return
-		}
-		lock.unlock()
+		guard let job = jobs.complete(task.taskIdentifier) else { return }
 		// A failed attempt's bytes will be written again: take them back out of the progress.
 		if let failure = job.failure ?? error {
 			job.counter.add(-job.received)
@@ -309,24 +272,5 @@ private final class DownloadLane: NSObject, URLSessionDataDelegate, @unchecked S
 		} else {
 			job.continuation.resume()
 		}
-	}
-
-	/// A whole file must come back 200; a range must come back 206 with exactly the asked range.
-	private static func check(_ response: URLResponse, for chunk: LocalModelDownloadChunk) -> Error? {
-		guard let http = response as? HTTPURLResponse else {
-			return LocalModelDownloadError.httpStatus(path: chunk.path, status: -1)
-		}
-		if chunk.isWholeFile {
-			return http.statusCode == 200 ? nil : LocalModelDownloadError.httpStatus(path: chunk.path, status: http.statusCode)
-		}
-		guard http.statusCode == 206 else {
-			return LocalModelDownloadError.httpStatus(path: chunk.path, status: http.statusCode)
-		}
-		let contentRange = http.value(forHTTPHeaderField: "Content-Range")
-		let expected = "bytes \(chunk.offset)-\(chunk.offset + chunk.length - 1)/"
-		guard contentRange?.hasPrefix(expected) == true else {
-			return LocalModelDownloadError.unexpectedRange(path: chunk.path, contentRange: contentRange)
-		}
-		return nil
 	}
 }
